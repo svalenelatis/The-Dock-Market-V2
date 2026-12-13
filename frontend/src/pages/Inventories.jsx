@@ -23,6 +23,9 @@ export default function Inventories() {
   const [dragItem, setDragItem] = useState(null) // { itemName, quantity, sourceType: 'player'|'ship', sourceShipId?: string }
   const [dropTarget, setDropTarget] = useState(null) // { type: 'player'|'ship', shipId?: string }
 
+  // Stack control modal state
+  const [stackControl, setStackControl] = useState(null) // { item, sourceType, sourceShipId }
+
   const fetchData = useCallback(async () => {
     if (!user) {
       setLoading(false)
@@ -75,6 +78,39 @@ export default function Inventories() {
   function showToast(message, type = 'error') {
     setToast({ message, type })
     setTimeout(() => setToast(null), 4000)
+  }
+
+  // --- Double-click / Stack control ---
+
+  function handleItemDoubleClick(item, sourceType, sourceShipId) {
+    const name = item.items?.name ?? item.item_name
+    setStackControl({ item: { ...item, name }, sourceType, sourceShipId })
+  }
+
+  function handleStackTransfer(quantity, targetType, targetShipId) {
+    const { item, sourceType, sourceShipId } = stackControl
+    const itemName = item.name
+
+    let shipId, direction, destinationShipId
+    if (sourceType === 'player' && targetType === 'ship') {
+      shipId = targetShipId
+      direction = 'to_ship'
+    } else if (sourceType === 'ship' && targetType === 'player') {
+      shipId = sourceShipId
+      direction = 'to_player'
+    } else if (sourceType === 'ship' && targetType === 'ship') {
+      shipId = sourceShipId
+      direction = 'ship_to_ship'
+      destinationShipId = targetShipId
+    }
+
+    if (direction === 'ship_to_ship') {
+      executeTransfer(shipId, itemName, quantity, direction, destinationShipId)
+    } else {
+      executeTransfer(shipId, itemName, quantity, direction)
+    }
+
+    setStackControl(null)
   }
 
   // --- Drag handlers ---
@@ -267,6 +303,19 @@ export default function Inventories() {
         </div>
       )}
 
+      {/* Stack Control Modal */}
+      {stackControl && (
+        <StackControlModal
+          item={stackControl.item}
+          sourceType={stackControl.sourceType}
+          sourceShipId={stackControl.sourceShipId}
+          ships={ships}
+          shipInventories={shipInventories}
+          onTransfer={handleStackTransfer}
+          onClose={() => setStackControl(null)}
+        />
+      )}
+
       {/* Player Inventory Drop Zone */}
       <DropZone
         label="Personal Inventory"
@@ -282,6 +331,7 @@ export default function Inventories() {
           sourceType="player"
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onItemDoubleClick={handleItemDoubleClick}
         />
       </DropZone>
 
@@ -336,6 +386,7 @@ export default function Inventories() {
                 sourceShipId={ship.id}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
+                onItemDoubleClick={handleItemDoubleClick}
                 isDocked={ship.status === 'READY'}
               />
             </DropZone>
@@ -390,7 +441,7 @@ function DropZone({ label, isOver, canReceive, dropLabel, onDragEnter, onDragLea
 /**
  * Grid of draggable inventory item cards.
  */
-function InventoryGrid({ items, sourceType, sourceShipId, onDragStart, onDragEnd, isDocked = true }) {
+function InventoryGrid({ items, sourceType, sourceShipId, onDragStart, onDragEnd, onItemDoubleClick, isDocked = true }) {
   if (!items || items.length === 0) {
     return <p className="text-gray-400 italic">Empty</p>
   }
@@ -410,6 +461,11 @@ function InventoryGrid({ items, sourceType, sourceShipId, onDragStart, onDragEnd
               onDragStart(name, item.quantity, sourceType, sourceShipId)
             }}
             onDragEnd={onDragEnd}
+            onDoubleClick={() => {
+              if (isDocked && onItemDoubleClick) {
+                onItemDoubleClick(item, sourceType, sourceShipId)
+              }
+            }}
             className={`flex justify-between items-center bg-gray-50 rounded px-3 py-2 select-none ${
               draggable ? 'cursor-grab active:cursor-grabbing hover:bg-gray-100 hover:shadow-sm transition' : ''
             }`}
@@ -419,6 +475,124 @@ function InventoryGrid({ items, sourceType, sourceShipId, onDragStart, onDragEnd
           </div>
         )
       })}
+    </div>
+  )
+}
+
+// --- Stack Control Modal ---
+
+/**
+ * Modal for partial-stack transfers. Appears on double-click.
+ * Allows selecting a quantity and a transfer destination.
+ */
+function StackControlModal({ item, sourceType, sourceShipId, ships, shipInventories, onTransfer, onClose }) {
+  const [quantity, setQuantity] = useState(1)
+  const [destination, setDestination] = useState('') // 'player' or ship id
+
+  const maxQuantity = item.quantity
+
+  // Build destination options (exclude current source)
+  const destinations = []
+  if (sourceType !== 'player') {
+    destinations.push({ value: 'player', label: 'Personal Inventory' })
+  }
+  for (const ship of ships) {
+    if (ship.status !== 'READY') continue
+    if (sourceType === 'ship' && sourceShipId === ship.id) continue
+    const currentCargo = (shipInventories[ship.id] || []).reduce((sum, i) => sum + i.quantity, 0)
+    const space = ship.cargo_capacity - currentCargo
+    destinations.push({ value: ship.id, label: `${ship.name} (${space} space)`, space })
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    if (!destination || quantity < 1) return
+    const targetType = destination === 'player' ? 'player' : 'ship'
+    const targetShipId = destination === 'player' ? undefined : destination
+    onTransfer(quantity, targetType, targetShipId)
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm mx-4"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Transfer ${item.name}`}
+      >
+        <h3 className="text-lg font-bold text-gray-800 mb-1">Transfer Item</h3>
+        <p className="text-sm text-gray-500 mb-4">
+          {item.name} — {maxQuantity} available
+        </p>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Quantity selector */}
+          <div>
+            <label htmlFor="stack-qty" className="block text-sm font-medium text-gray-700 mb-1">
+              Quantity
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                id="stack-qty"
+                type="range"
+                min={1}
+                max={maxQuantity}
+                value={quantity}
+                onChange={(e) => setQuantity(Number(e.target.value))}
+                className="flex-1"
+              />
+              <input
+                type="number"
+                min={1}
+                max={maxQuantity}
+                value={quantity}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(maxQuantity, Number(e.target.value) || 1))
+                  setQuantity(val)
+                }}
+                className="w-16 text-center border border-gray-300 rounded px-2 py-1 text-sm"
+              />
+            </div>
+          </div>
+
+          {/* Destination selector */}
+          <div>
+            <label htmlFor="stack-dest" className="block text-sm font-medium text-gray-700 mb-1">
+              Move to
+            </label>
+            <select
+              id="stack-dest"
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            >
+              <option value="">Select destination…</option>
+              {destinations.map((d) => (
+                <option key={d.value} value={d.value}>{d.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Actions */}
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!destination || quantity < 1}
+              className="flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Transfer {quantity}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   )
 }
