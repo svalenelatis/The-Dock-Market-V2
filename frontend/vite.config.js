@@ -17,6 +17,18 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        output: {
+          // Libraries change less often than the game, so browsers keep them cached across deploys
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            supabase: ['@supabase/supabase-js'],
+            query: ['@tanstack/react-query'],
+          },
+        },
+      },
+    },
     test: {
       environment: 'jsdom',
       globals: true,

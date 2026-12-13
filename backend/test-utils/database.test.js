@@ -323,6 +323,13 @@ describe('create_player', () => {
   })
 })
 
+describe('functions', () => {
+  it('all set their search_path, as the Supabase linter asks', async () => {
+    expect(await rows(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND NOT EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%')`)).toEqual([])
+  })
+})
+
 describe('admin_audit_log', () => {
   it('keeps what an admin did after they are removed', async () => {
     await db.exec(`INSERT INTO admin_users (id, email, role) VALUES ('${P1}', 'a@x.test', 'admin');

@@ -185,8 +185,10 @@ Use it to compare settings, not to predict real incomes: the simulated players i
 | `/dashboard`, `/inventories`, `/transactions`, `/factories` | Player pages | Yes | `ProtectedRoute` |
 | `/admin` | Admin panel | Yes | `AdminRoute` |
 
-- **`ProtectedRoute`** sends signed-out users to `/auth`, and players who haven't finished onboarding to `/onboarding`. It also explains accounts that are archived or have no player.
+- **`ProtectedRoute`** sends signed-out users to `/auth`, and players who haven't finished onboarding to `/onboarding`. It explains archived accounts, and gives an account with no player a new one.
 - **`AdminRoute`** only hides the page, using `useAdminRole`. The backend checks every admin request again.
+- **The admin panel is loaded only when opened** (`lazy` in `router.jsx`), so players don't download it. Libraries are split into their own files in `vite.config.js`, so browsers keep them across deploys.
+- **React Router 7's behaviour is already on,** through `future` and `providerFuture` in `router.jsx`. Pass them to any new router, including in tests.
 
 - **`ErrorPage`** is shown when a page crashes and for addresses that don't exist.
 
@@ -206,6 +208,8 @@ The trade form works out its own preview in `tradePlan.js`, so it can respond wh
 2. Add it to [router.jsx](../frontend/src/router.jsx), inside the `Layout` children if it needs the nav bar, with a guard if needed.
 3. Add a link in [NavBar.jsx](../frontend/src/components/NavBar.jsx).
 4. Don't give the page its own header or nav. `Layout` provides them.
+
+Shared components such as `ConfirmDialog` are in [components/](../frontend/src/components/). [components/admin/](../frontend/src/components/admin/) is for the admin panel only.
 
 ## Running it
 

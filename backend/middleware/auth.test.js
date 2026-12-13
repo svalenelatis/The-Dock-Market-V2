@@ -10,7 +10,7 @@ import { createAuthMiddleware } from './auth.js'
  * @returns {Function} Factory function (jwt) => mockClient
  */
 function createMockClientFactory(getClaimsFn) {
-  return (jwt) => ({
+  return () => ({
     auth: {
       getClaims: getClaimsFn
     }

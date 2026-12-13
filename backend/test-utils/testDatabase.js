@@ -38,7 +38,7 @@ async function createTestDatabase({ before } = {}) {
       try {
         await db.exec(fs.readFileSync(path.join(MIGRATIONS, file), 'utf8'))
       } catch (err) {
-        throw new Error(`${file}: ${err.message}`)
+        throw new Error(`${file}: ${err.message}`, { cause: err })
       }
     }
   }

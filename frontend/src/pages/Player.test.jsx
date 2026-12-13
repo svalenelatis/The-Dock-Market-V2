@@ -32,13 +32,13 @@ vi.setConfig({ testTimeout: 30000 })
 
 const require = createRequire(import.meta.url)
 const newSession = (id) => ({ access_token: id, user: { id, email: `${id}@x.test` } })
-let server, fake, routes, AuthProvider, createQueryClient
+let server, fake, routes, future, providerFuture, AuthProvider, createQueryClient
 
 beforeAll(async () => {
   process.env.LOG_LEVEL = 'silent'
   server = await require('../../../backend/test-utils/testServer.js').startTestServer()
   vi.stubEnv('VITE_API_URL', server.url)
-  ;({ routes } = await import('../router'))
+  ;({ routes, future, providerFuture } = await import('../router'))
   ;({ AuthProvider } = await import('../contexts/AuthContext'))
   ;({ createQueryClient } = await import('../lib/queryClient'))
 }, 60000)
@@ -114,11 +114,11 @@ const card = (item, where) => where.findByRole('button', { name: new RegExp(`^${
 
 let router
 async function open(path) {
-  router = createMemoryRouter(routes, { initialEntries: [path] })
+  router = createMemoryRouter(routes, { initialEntries: [path], future })
   await act(async () => {
     render(
       <QueryClientProvider client={createQueryClient({ retry: false })}>
-        <AuthProvider><RouterProvider router={router} /></AuthProvider>
+        <AuthProvider><RouterProvider router={router} future={providerFuture} /></AuthProvider>
       </QueryClientProvider>
     )
   })

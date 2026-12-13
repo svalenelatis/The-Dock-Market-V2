@@ -45,6 +45,8 @@ export function useAdminData(path) {
 
   useEffect(() => {
     reload()
+    // Ignore the answer to this request: the counter is meant to be read when the cleanup runs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { latest.current++ }
   }, [reload])
 

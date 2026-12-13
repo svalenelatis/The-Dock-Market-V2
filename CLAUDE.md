@@ -13,13 +13,15 @@ Dock Market is a browser-based naval trading game. Players buy and sell goods ac
 ```bash
 # Backend (port 3001)
 cd backend && npm start          # also starts the game clock, against the database in .env
-cd backend && npx vitest run     # one-off run; `npm test` starts watch mode
+cd backend && npm test           # one-off run; `npm run test:watch` to keep watching
 cd backend && npm run simulate   # plays the market offline, to tune it. Add `-- --help` for options.
+cd backend && npm run lint
 
 # Frontend (port 5173)
 cd frontend && npm run dev
 cd frontend && npm test          # one-off run. Needs backend/node_modules too.
 cd frontend && npm run build     # fails if a VITE_* variable is missing
+cd frontend && npm run lint
 
 # Database
 npx supabase migration new <name>

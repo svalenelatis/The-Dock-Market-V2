@@ -129,8 +129,12 @@ cd backend && npm start
 cd frontend && npm run dev
 
 # Run tests
-cd backend && npx vitest run   # `npm test` runs in watch mode
+cd backend && npm test         # `npm run test:watch` keeps watching
 cd frontend && npm test
+
+# Lint
+cd backend && npm run lint
+cd frontend && npm run lint
 ```
 
 ## Deployment

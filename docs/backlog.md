@@ -27,14 +27,3 @@ Work that isn't scheduled. Remove items when they are done.
 ## Security
 
 - **Some game tables still grant write permissions to browser users,** such as `items`, `cities` and `admin_users`. RLS blocks the writes, so players can't change anything today. Revoking the grants would add a second layer.
-
-## Code
-
-- There is no ESLint setup.
-- `npm test` in the backend starts watch mode, and its Vitest config is in `vite.config.js`.
-- The frontend builds into one 550 KB file. Loading the admin panel separately would shrink it for players.
-- React Router prints warnings about version 7 during tests.
-- `ConfirmDialog` is a general component, but lives in `components/admin/`.
-- Some database trigger functions set no `search_path`, which Supabase reports as a low-risk warning.
-- `supabase/config.toml` was written by an older CLI. If a command rejects a setting, compare it with a newly generated config.
-- The local Supabase config has email confirmation off, unlike the hosted project.

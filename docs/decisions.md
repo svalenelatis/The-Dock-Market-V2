@@ -88,4 +88,6 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **`CLAUDE.md` is public.** It helps anyone who installs the game, and contains nothing private.
 
-**`seed.sql` is the source for starting data.** The original `dataObjects.json` is kept in [archive/](archive/) for reference. The two don't match exactly.
+**`seed.sql` is the source for starting data.** The original `dataObjects.json` is kept in [archive/](archive/) for reference. The two don't match exactly. When you change the live world in the admin panel, such as moving a city, make the same change in `seed.sql`, or new databases and the simulator drift from the real game.
+
+**Local Supabase doesn't ask new accounts to confirm their email; the hosted project does.** Local testing doesn't need a mail inbox. The signup trigger watches for an email being confirmed, so if a local account has no player after signing up, it gets one when it first opens a player page, as a deleted player does. *Cost:* the confirmation emails and the Verify Email page are only tested against the hosted project.

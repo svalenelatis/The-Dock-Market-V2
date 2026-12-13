@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
  * Redirects to /dashboard if user is already authenticated.
  */
 export default function Auth() {
-  const { user, session, loading, signIn, signUp } = useAuth()
+  const { session, loading, signIn, signUp } = useAuth()
   const navigate = useNavigate()
 
   const [isSignUp, setIsSignUp] = useState(false)

@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "vitest",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
     "simulate": "node tuning/run.js"
   },
   "keywords": [],
@@ -20,7 +22,10 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
     "fast-check": "^3.22.0",
+    "globals": "^17.15.0",
     "vitest": "^1.6.0"
   }
 }
