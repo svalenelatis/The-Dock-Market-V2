@@ -83,6 +83,7 @@ function validateItem(item) {
  * Validates a city payload.
  * Returns { isValid: true, errors: [] } iff:
  * - name is a non-empty string of 1–100 characters
+ * - size is a number between 0.1 and 100 inclusive
  * - volatility is a number between 0 and 1 inclusive
  * - location is an object with numeric x and y each between -1000 and 1000
  * - tags (if present) is an array of at most 20 non-empty strings
@@ -100,6 +101,11 @@ function validateCity(city) {
   // Validate name
   if (typeof city.name !== 'string' || city.name.trim().length < 1 || city.name.length > 100) {
     errors.push('Name must be a string between 1 and 100 characters')
+  }
+
+  // Validate size
+  if (typeof city.size !== 'number' || !(city.size >= 0.1 && city.size <= 100)) {
+    errors.push('Size must be a number between 0.1 and 100')
   }
 
   // Validate volatility
@@ -129,7 +135,7 @@ function validateCity(city) {
  * - description is a non-empty string of at most 500 characters
  * - can_be_permanent is a boolean
  * - can_be_event is a boolean
- * - effects is an object with goods and tags sub-objects where all values are numbers between -10 and 10
+ * - effects is { supply, demand }, each an object with goods and tags sub-objects where all values are numbers between -10 and 10
  *
  * @param {object} cityTag - The city tag payload to validate
  * @returns {{ isValid: boolean, errors: string[] }}
@@ -162,26 +168,19 @@ function validateCityTag(cityTag) {
   }
 
   // Validate effects
-  if (!cityTag.effects || typeof cityTag.effects !== 'object') {
-    errors.push('Effects must be an object with goods and tags sub-objects')
+  const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  const { effects } = cityTag
+  if (!isObject(effects) || Object.keys(effects).sort().join() !== 'demand,supply') {
+    errors.push('Effects must be an object with supply and demand')
   } else {
-    // Validate effects.goods
-    if (!cityTag.effects.goods || typeof cityTag.effects.goods !== 'object' || Array.isArray(cityTag.effects.goods)) {
-      errors.push('Effects goods must be an object')
-    } else {
-      const goodsValues = Object.values(cityTag.effects.goods)
-      if (goodsValues.some(v => typeof v !== 'number' || isNaN(v) || v < -10 || v > 10)) {
-        errors.push('All effects goods values must be numbers between -10 and 10')
-      }
-    }
-
-    // Validate effects.tags
-    if (!cityTag.effects.tags || typeof cityTag.effects.tags !== 'object' || Array.isArray(cityTag.effects.tags)) {
-      errors.push('Effects tags must be an object')
-    } else {
-      const tagsValues = Object.values(cityTag.effects.tags)
-      if (tagsValues.some(v => typeof v !== 'number' || isNaN(v) || v < -10 || v > 10)) {
-        errors.push('All effects tags values must be numbers between -10 and 10')
+    for (const side of ['supply', 'demand']) {
+      for (const kind of ['goods', 'tags']) {
+        const changes = effects[side]?.[kind]
+        if (!isObject(changes)) {
+          errors.push(`Effects on ${side} must have ${kind}`)
+        } else if (Object.values(changes).some((n) => typeof n !== 'number' || !(n >= -10 && n <= 10))) {
+          errors.push(`Effects on ${side} must be numbers between -10 and 10`)
+        }
       }
     }
   }
@@ -318,6 +317,7 @@ function validateFactory(body) {
  * Returns { isValid: true, errors: [] } iff:
  * - For ship_speed_scalar: value is a number between 0.1 and 10
  * - For random_tag_chance: value is a number between 0 and 1
+ * - For normal_stock: value is a whole number between 50 and 10,000,000
  * - For max_trade_actions: value is a whole number of at least 1
  * - For unknown keys: value is not null/undefined
  *
@@ -335,6 +335,10 @@ function validateConfiguration(key, value) {
   } else if (key === 'random_tag_chance') {
     if (typeof value !== 'number' || isNaN(value) || value < 0 || value > 1) {
       errors.push('random_tag_chance must be a number between 0 and 1')
+    }
+  } else if (key === 'normal_stock') {
+    if (!Number.isInteger(value) || value < 50 || value > 10000000) {
+      errors.push('normal_stock must be a whole number between 50 and 10,000,000')
     }
   } else if (key === 'max_trade_actions') {
     if (!Number.isInteger(value) || value < 1) {

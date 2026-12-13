@@ -5,13 +5,17 @@ Work that isn't scheduled. Remove items when they are done.
 ## Features
 
 - **Player growth:** buying ships and factories. This is the next feature.
-- **Market simulation update:** player trades affect prices.
+- **Trade between islands (market 1.1):** goods flow between cities by themselves. It fits in `moveStock` in `backend/game/market.js`, after each city has made and used its goods and before the new stock is saved.
+- **Crew members or emissaries** who show players stock, trends and comparisons.
+- **Hints about the market** for everyone, such as price history, or the names of events in a city. Players only see today's prices.
 - **Trips with more than one stop.**
 - **Factory recipes from item components.** Armor and Weapons and Tools list Coal, which isn't an item yet.
 - **Factory notifications.** The Factories page shows "coming soon".
 
 ## Game balance
 
+- **Maybe: cargo sizes.** Every item takes one cargo space, so expensive items are usually the best cargo. In simulations the best is nearly always one of the five that cost 70 or more.
+- **Zerikanium is worth less than its components,** which cost 170. Change one or the other before crafting uses them.
 - Can a player go broke with no income? Check starting gold, and factories that are given inputs.
 
 ## Admin panel
@@ -27,6 +31,8 @@ Work that isn't scheduled. Remove items when they are done.
 
 ## Scale
 
+- **`normal_stock` is set by hand.** It should grow with the total cargo space of active players.
+- **Settling a trade takes several database calls, one after another.** Combine them before a large launch.
 - **Reads stop at 1,000 rows**, the Supabase limit. Factories reach it at about 55 players who each hold every item. Some players would then silently miss production. Add paging before a larger launch.
 
 ## Security
@@ -46,4 +52,5 @@ Work that isn't scheduled. Remove items when they are done.
 
 ## Data
 
+- Eastern Tribes and Domain of the Merae have the same location in `seed.sql`.
 - The "Storm-Wrecked" tag is in `archive/dataObjects.json` but not in `seed.sql`.

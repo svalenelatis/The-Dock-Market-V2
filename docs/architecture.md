@@ -18,14 +18,16 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 
 | To change... | Look in |
 |---|---|
-| Prices, tags and random events | [game/market.js](../backend/game/market.js) |
+| How prices follow supply, demand and stock | [game/pricing.js](../backend/game/pricing.js) |
+| Moving prices each day, tags and random events | [game/market.js](../backend/game/market.js) |
+| Trying out market numbers | [tuning/](../backend/tuning/). See [Tuning it](#tuning-it). |
 | Sending ships, settling trades, returns | [game/trades.js](../backend/game/trades.js) |
 | The trade form and trade history | [components/trades/](../frontend/src/components/trades/), [lib/tradePlan.js](../frontend/src/lib/tradePlan.js), [lib/tradeHistory.js](../frontend/src/lib/tradeHistory.js) |
 | What the player pages read, and when they refresh | [hooks/useGameData.js](../frontend/src/hooks/useGameData.js) |
 | Factory production | [game/factories.js](../backend/game/factories.js) |
 | Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
 | Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 021. |
-| Resetting the game | [game/reset.js](../backend/game/reset.js), and `reset_game` in migration 021 |
+| Resetting the game | [game/reset.js](../backend/game/reset.js), and `reset_game` in migration 022 |
 | Game settings and their defaults | [game/settings.js](../backend/game/settings.js) |
 | The clock: current day, pausing, day length | [game/clock.js](../backend/game/clock.js), [ClockWidget.jsx](../frontend/src/components/admin/ClockWidget.jsx), [Settings.jsx](../frontend/src/components/admin/Settings.jsx) (day length) |
 | What happens each day | [game/day.js](../backend/game/day.js) |
@@ -68,7 +70,7 @@ The service role key must never reach the frontend.
 
 ### What the browser can access
 
-- **Anyone can read:** cities, items, city tags and assignments, price sheets, map bounds, configurations and the game clock.
+- **Anyone can read:** cities (except their size), items, city tags (except their effects) and assignments, price sheets, map bounds, configurations and the game clock.
 - **Players can read their own:** player record, ships, inventories, trades and factories.
 - **The browser can't write to any game table,** even for admins. Migrations 005, 015 and 021 removed the old write policies. Don't add any.
 
@@ -118,14 +120,28 @@ The clock is one row in `game_clock`: the current day, the day length and when t
 1. Trades still marked `EXECUTING` were left by an interrupted run. They are marked `FAILED` and never retried, because some effects may already be saved.
 2. Due `PENDING` trades are claimed by switching them to `EXECUTING` in one statement, so no trade runs twice.
 3. Each trade is calculated on a copy of the ship's cargo, in the order trades were created.
-4. Effects are saved, then the trade is marked `COMPLETED` with its `results`, or `FAILED` with a `failure_reason` the player can read. Either way an outbound ship gets a return trip.
+4. The city's stock is saved, then the gold and cargo. If saving the stock fails, the player has lost nothing. The trade is then marked `COMPLETED` with its `results`, or `FAILED` with a `failure_reason` the player can read. Either way an outbound ship gets a return trip.
 5. Any ship that isn't `READY` and has no active trade is set to `READY` with its cargo aboard. No ship can be stranded.
 
-`results` lists what happened to each action, in order: `{ type, itemName, requested, filled, price, total }`. For a trip home it lists the cargo unloaded: `{ type: "unload", itemName, filled }`.
+`results` lists what happened to each action, in order: `{ type, itemName, requested, filled, price, total }`, where `price` is the average. For a trip home it lists the cargo unloaded: `{ type: "unload", itemName, filled }`.
 
 ### Shutdown
 
 On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and waits up to 30 seconds for a running day, then up to 5 more to save its logs. Set Railway's draining time to 40 seconds or more, or it will stop the process first.
+
+## The market
+
+- **The rules are in [pricing.js](../backend/game/pricing.js)** and have no database or randomness. The market step, trades, the admin panel and the simulator all use them.
+- **Stock is saved as a level** in `price_sheets.stock_level`, where 1 is the city's normal stock. Units are `level × cities.size × normal_stock`. Changing a city's size or the setting therefore doesn't move any price.
+- **`price` is worked out from the level** and saved next to it, so the browser can read it. Change both with `saveStock` in [market.js](../backend/game/market.js), never one alone.
+- **`saveStock` replaces levels** instead of adding to them. That is safe because only a running day or `runExclusive` may call it.
+- **What players can't read:** `cities.size` and `city_tags.effects`. Migration 022 lets the browser read only the other columns, by name.
+
+### Tuning it
+
+`npm run simulate` plays the market with simulated players and prints how prices, routes and incomes turn out. It uses the game's own rules, and an in-memory database filled from `seed.sql`, so it needs no settings and never touches a real one. To try other tags, sizes or base prices, edit `seed.sql` and run it again. A running game needs the same change in the admin panel or a migration.
+
+Use it to compare settings, not to predict real incomes: the simulated players in [simulate.js](../backend/tuning/simulate.js) are simple, all start in Katu and never buy ships or factories.
 
 ## Admin panel
 
@@ -152,9 +168,9 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 - Record changes with `recordAudit` from [audit.js](../backend/utils/audit.js), after saving them. It logs its own failures and never throws.
 - Wrap changes that a running day could overwrite in `runExclusive`, as setting a price does.
 
-**Price overrides have no table of their own.** Each is a city tag with `is_admin_override = true` plus an assignment to a city. The tag is deleted when the override ends. The market treats it like any other tag. The flag is on `city_tags`, not on the assignment.
+**Market events are called price overrides in the code, and have no table of their own.** Each is a city tag with `is_admin_override = true` plus an assignment to a city. The tag is deleted when the override ends. The market treats it like any other tag. The flag is on `city_tags`, not on the assignment.
 
-**Tag effects** are stored as `{ "goods": { "Iron": 0.3 }, "tags": { "Luxury Goods": -0.1 } }`.
+**Tag effects** are stored as `{ "supply": { "goods": { "Iron": -0.3 }, "tags": {} }, "demand": { "goods": {}, "tags": { "Luxury Goods": 0.1 } } }`. Both sides are always there.
 
 ## Frontend pages
 
@@ -182,7 +198,7 @@ Every player page reads through the hooks in [useGameData.js](../frontend/src/ho
 - **When the day changes,** `Layout` refreshes everything. The day number changes before the day's steps finish, and the browser can't see when they do, so it refreshes several times over 90 seconds.
 - **Key queries by user ID,** never by the `user` object. Supabase sends a new one each time the browser tab is shown.
 
-The trade form works out its own preview in `tradePlan.js`, so it can respond while the player types. Its tests compare it with the backend's rules. If you change `checkPlan` or `settle`, change it too.
+The trade form works out its own preview in `tradePlan.js`, so it can respond while the player types. It leaves out how prices move during an order. Its tests compare the rest with the backend's rules. If you change `checkPlan` or `settle`, change it too.
 
 **To add a page:**
 1. Create it in `src/pages/`.

@@ -34,7 +34,7 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 
 ## Game Systems
 
-- **Dynamic Market** — Prices move toward targets set by each city's traits and random events
+- **Dynamic Market** — Prices follow supply and demand in each city, which change with its traits, random events and what players buy and sell
 - **Trading** — Buy and sell 18 goods across 14 cities with ships that sail out and back
 - **Ships** — Ships have their own speed and cargo capacity. Players start with one, and admins can grant more.
 - **Factories** — Production facilities that turn inputs into outputs every game day

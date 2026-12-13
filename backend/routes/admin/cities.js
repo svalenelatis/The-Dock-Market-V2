@@ -10,13 +10,13 @@ const setActive = require('./setActive')
 const router = Router()
 router.use(adminAuth)
 
-const COLUMNS = 'id, name, volatility, location, active'
+const COLUMNS = 'id, name, size, volatility, location, active'
 
-/** Body: { name, volatility, location: { x, y } } */
+/** Body: { name, size, volatility, location: { x, y } } */
 function cityFields(body) {
   assertValid(validateCity(body))
-  const { volatility, location: { x, y } } = body
-  return { name: sanitizeString(body.name).trim(), volatility, location: { x, y } }
+  const { size, volatility, location: { x, y } } = body
+  return { name: sanitizeString(body.name).trim(), size, volatility, location: { x, y } }
 }
 
 /** GET /api/admin/cities: all cities with their tags. */

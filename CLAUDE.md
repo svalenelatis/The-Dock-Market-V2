@@ -14,6 +14,7 @@ Dock Market is a browser-based naval trading game. Players buy and sell goods ac
 # Backend (port 3001)
 cd backend && npm start          # also starts the game clock, against the database in .env
 cd backend && npx vitest run     # one-off run; `npm test` starts watch mode
+cd backend && npm run simulate   # plays the market offline, to tune it. Add `-- --help` for options.
 
 # Frontend (port 5173)
 cd frontend && npm run dev
@@ -38,6 +39,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 - **Routes** are wrapped in `route()` from `utils/http.js`. Read Supabase results with `unwrap()`, and throw `UserError` for messages the user should see.
 - **Player routes** use `middleware/player.js`, which sets `req.player`.
 - **Game time is a day number.** Rules are given the day and never read the date. Run days through `runExclusive` in `backend/lib/jobLock.js`, and change the clock only with its database functions. Change gold and items with the `adjust_*` database functions, never by writing absolute values.
+- **Prices come from stock.** Change them only with `saveStock` in `backend/game/market.js`, which saves both. The rules are in `backend/game/pricing.js`.
 - **Admin routes** use `adminAuth`, validate with `utils/admin-validators.js`, and call `recordAudit` after saving.
 - **Admin forms** use `AdminForm`, and each needs a test in `frontend/src/pages/Admin.test.jsx`.
 - **Retire items, cities and tags** with their `active` flag; don't delete them.
@@ -47,6 +49,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 
 ## Gotchas
 
+- **The browser can't `select('*')` from `cities` or `city_tags`.** Players may not read every column, so name them. A new column needs a `GRANT SELECT (column)` before the browser can read it.
 - **Column names:** `ships.cargo_capacity`, `factories.factory_type`, and the table `admin_audit_log`. `is_admin_override` is on `city_tags`, not on the assignment.
 - **Filtering on a joined table** in Supabase needs `!inner`, as in `select('*, city_tags!inner(*)')`. Without it, the filter doesn't remove any parent rows.
 - **`UPDATE` and `DELETE` in a database function need a `WHERE`**, or Supabase rejects it when called through the API.

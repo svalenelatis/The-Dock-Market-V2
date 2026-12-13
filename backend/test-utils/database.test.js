@@ -246,7 +246,7 @@ describe('reset_game', () => {
       INSERT INTO city_tags (name, description, is_admin_override) VALUES ('Trait', 'x', false), ('Event', 'x', false), ('Lasting', 'x', true), ('Brief', 'x', true);
       INSERT INTO city_tag_assignments (city_id, tag_id, is_permanent, expires_on_day)
         SELECT '${PORT}', id, name IN ('Trait', 'Lasting'), CASE WHEN name IN ('Event', 'Brief') THEN 9 END FROM city_tags;
-      UPDATE price_sheets SET price = 99, integral = 5;
+      UPDATE price_sheets SET price = 99, stock_level = 5;
       UPDATE game_clock SET current_day = 8, day_length_minutes = 10;
       INSERT INTO game_day_steps (day, step, status) VALUES (8, 'market', 'done'), (8, 'trades', 'waiting');
     `)
@@ -257,7 +257,7 @@ describe('reset_game', () => {
     expect(await count(`players WHERE gold = 0 AND NOT onboarding_complete AND home_port_id = '${HOME}'`)).toBe(2)
     expect((await rows('SELECT name FROM city_tags ORDER BY name')).map((t) => t.name)).toEqual(['Event', 'Lasting', 'Trait'])
     expect(await count('city_tag_assignments')).toBe(2)
-    expect(await count('price_sheets p JOIN items i ON i.id = p.item_id WHERE p.price = i.base_price AND integral = 0')).toBe(6)
+    expect(await count('price_sheets p JOIN items i ON i.id = p.item_id WHERE p.price = i.base_price AND stock_level = 1')).toBe(6)
 
     // and everyone can start again
     await rows('SELECT complete_onboarding($1, 100, $2, $3)', [P1, { name: 'New', speed: 1, cargo_capacity: 5 }, { factory_type: 'Wood', input_requirements: [], output_production: {} }])
@@ -316,6 +316,16 @@ describe('access', () => {
     expect(await failure('SELECT * FROM game_day_steps')).toMatchObject({ code: '42501' })
     expect(await rows('SELECT current_day FROM game_clock')).toHaveLength(1)
   })
+
+  it.each(['anon', 'authenticated'])('%s can read the world, but not city sizes or tag effects', async (role) => {
+    await db.exec(`SET LOCAL ROLE ${role}`)
+    expect(await rows('SELECT id, name, location FROM cities WHERE active')).toHaveLength(2) // what the browser asks for
+    expect(await rows('SELECT city_id, price, name FROM price_sheets JOIN items ON items.id = item_id')).toHaveLength(6)
+    await rows('SELECT name, description FROM city_tags')
+    for (const sql of ['SELECT size FROM cities', 'SELECT * FROM cities', 'SELECT effects FROM city_tags']) {
+      expect(await failure(sql), sql).toMatchObject({ code: '42501' })
+    }
+  })
 })
 
 describe('migration 019', () => {
@@ -371,5 +381,57 @@ describe('migration 020', () => {
     expect(await count('player_inventories')).toBe(1)
     expect(await count("configurations WHERE key LIKE 'cron%'")).toBe(0)
     expect(await count('game_clock WHERE current_day = 1 AND day_length_minutes = 1440 AND next_day_at > now()')).toBe(1)
+  }, 60000)
+})
+
+describe('migration 022', () => {
+  const none = { goods: {}, tags: {} }
+
+  it('keeps prices where they are, and gives tags their new effects', async () => {
+    const { db: old, migrate } = await createTestDatabase({ before: '000022' })
+    await old.exec(SEED)
+    await old.exec(`
+      INSERT INTO items (name, base_price) VALUES ('Zerikanium', 270), ('Free', 0);
+      UPDATE price_sheets SET price = 20, integral = 3 WHERE item_id = (SELECT id FROM items WHERE name = 'Grain');
+      UPDATE price_sheets SET price = 297 WHERE item_id = (SELECT id FROM items WHERE name = 'Zerikanium');
+      INSERT INTO city_tags (name, description, effects, is_admin_override) VALUES
+        ('Mining', 'x', '{"goods": {"Stone": -0.1}, "tags": {}}', false),
+        ('Mine', 'x', '{"goods": {"Grain": 0.5}, "tags": {"Food": 1}}', false),
+        ('Drought', 'x', '{"goods": {"Grain": 9}, "tags": {}}', true);
+    `)
+    await migrate()
+    const all = async (sql) => (await old.query(sql)).rows
+
+    const sheets = await all(`SELECT i.name, i.base_price::float AS base, p.price::float AS price, p.stock_level::float AS level
+      FROM price_sheets p JOIN items i ON i.id = p.item_id JOIN cities c ON c.id = p.city_id WHERE c.name = 'Katu'`)
+    expect(Object.fromEntries(sheets.map((s) => [s.name, s.price]))).toEqual({ Grain: 20, Wood: 10, Iron: 30, Zerikanium: 110, Free: 0 })
+    const { priceAt } = require('../game/pricing')
+    for (const s of sheets.filter((row) => row.base > 0)) expect(priceAt({ basePrice: s.base, level: s.level }), s.name).toBe(s.price)
+
+    const effects = Object.fromEntries((await all('SELECT name, effects FROM city_tags')).map((t) => [t.name, t.effects]))
+    expect(effects.Mining.supply.goods).toMatchObject({ Stone: 0.1, Zerikanium: 0.1 })
+    expect(effects.Mine).toEqual({ supply: none, demand: { goods: { Grain: 0.5 }, tags: { Food: 1 } } })
+    expect(effects.Drought).toEqual({ supply: none, demand: { goods: { Grain: 9 }, tags: {} } }) // an admin's own, with the same name
+    expect(await all("SELECT key, value FROM configurations WHERE key IN ('normal_stock', 'random_tag_chance') ORDER BY key")).toEqual([
+      { key: 'normal_stock', value: 600 }, { key: 'random_tag_chance', value: 0.2 },
+    ])
+  }, 60000)
+
+  it('leaves an existing game with the same tags and city sizes as seed.sql', async () => {
+    const seed = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../supabase/seed.sql'), 'utf8')
+    const read = async (database) => ({
+      tags: (await database.query('SELECT name, effects FROM city_tags ORDER BY name')).rows,
+      cities: (await database.query('SELECT name, size::float AS size FROM cities ORDER BY name')).rows,
+    })
+    const { db: fresh } = await createTestDatabase()
+    await fresh.exec(seed)
+    const expected = await read(fresh)
+    expect(expected.tags).toHaveLength(41)
+
+    const { db: old, migrate } = await createTestDatabase({ before: '000022' })
+    for (const { name } of expected.tags) await old.query("INSERT INTO city_tags (name, description) VALUES ($1, 'x')", [name])
+    for (const { name } of expected.cities) await old.query("INSERT INTO cities (name, location) VALUES ($1, '{}')", [name])
+    await migrate()
+    expect(await read(old)).toEqual(expected)
   }, 60000)
 })

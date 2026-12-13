@@ -185,6 +185,7 @@ function ActionList({ actions, plan, maxActions, onRemove }) {
         {plan.cost > 0 && <span className="text-red-600">Est. cost: −{formatGold(plan.cost)} gold</span>}
         {plan.revenue > 0 && <span className="ml-auto text-green-600">Est. revenue: +{formatGold(plan.revenue)} gold</span>}
       </p>
+      <p className="mt-1 text-xs text-gray-500">At today's prices. Buying raises a price as you go and selling lowers it, so large orders do a little worse.</p>
       {plan.short && (
         <p className="mt-3 p-3 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded text-sm" role="status">
           At today's prices you can't afford all of this. Your ship will buy as much as it can.

@@ -8,7 +8,7 @@ const { route } = require('../../utils/http')
 const router = Router()
 router.use(adminAuth)
 
-/** GET /api/admin/market/:cityId: each item's price, and the target it is moving toward. */
+/** GET /api/admin/market/:cityId: each item's price and stock, and the target the price is moving toward. */
 router.get('/:cityId', route(async (req, res) => {
   res.json(await getCityPrices(req.params.cityId))
 }))

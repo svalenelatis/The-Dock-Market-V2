@@ -10,9 +10,23 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **`getClaims()` instead of `getUser()`.** Tokens are checked without a network call on each request. *Cost:* a revoked session keeps working until its token expires, about an hour.
 
-**Events and price overrides are city tags.** One mechanism covers city traits, random events and admin changes, so the market has one rule to apply.
+**Events and price overrides are city tags.** One mechanism covers city traits, random events and admin changes, so the market has one rule to apply. The admin panel calls overrides market events, because they push prices over several days instead of setting them.
 
-**Prices overshoot and settle.** It keeps prices moving instead of sliding straight to a target.
+**Prices follow stock.** Earlier versions moved each price toward a target, first with a PID controller. The targets hardly changed, so the best route never did, and players had no effect. Now tags, events and trades all change one thing, the stock, and the price follows.
+
+**Supply and demand are separate,** although only their ratio decides where a price settles. A mine collapse and a buying rush then read differently and recover at different speeds.
+
+**Demand falls as stock runs low.** With fixed amounts made and used each day, stock would run out or grow forever.
+
+**Stock is saved relative to normal.** Changing a city's size or `normal_stock` then doesn't make prices jump.
+
+**Prices move during an order, not after it.** Otherwise a player could push a price up with one ship and sell into it with the next.
+
+**The first ship sent gets the best price.** Trades on the same day settle in the order they were sent.
+
+**Players can't read city sizes or tag effects.** Crew members who reveal them are planned. *Cost:* `select('*')` on `cities` and `city_tags` fails in the browser. Base prices and the code are public, so players can work out how scarce an item is, but not how many there are.
+
+**Zerikanium's base price is 100.** It was 270 when it was a premium currency for a tabletop game, and was the best cargo on over 90% of days.
 
 **Partial purchases.** Prices can change while a ship is at sea, so it buys what the player can afford on arrival. Failing the trade would waste the trip.
 
@@ -23,8 +37,6 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 **Items are identified by name** in inventories, recipes, trades and tag effects. Names are readable, and switching to IDs would be a large change for little gain. *Cost:* renaming an item breaks whatever refers to it.
 
 **Trips are home → city → home.** Trips with more stops are a future feature. `ships.current_city_id` is kept for them.
-
-**Player trades don't affect prices.** That comes with a later update to the market simulation.
 
 **Only admins create ships and factories.** Player purchases are the next feature, and will reuse the admin code.
 
@@ -64,7 +76,7 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **The audit log keeps entries from removed admins.** It has no link to `admin_users`, because that link deleted an admin's history with them.
 
-**The trade form repeats some trade rules.** It has to show cargo, cost and problems while the player types. The backend still decides. *Cost:* two copies of the rules, kept the same by a test.
+**The trade form repeats some trade rules.** It has to show cargo, cost and problems while the player types. The backend still decides. It estimates at the listed prices, because how far an order moves them depends on the city's size, which players can't see. *Cost:* two copies of the rules, kept the same by a test.
 
 **Pages refresh when the day changes, not continuously.** Nothing else in the game changes by itself, and it keeps Supabase usage low. *Cost:* a gift from an admin appears only on the next refresh, such as when the player opens a page or comes back to the browser tab.
 

@@ -29,7 +29,7 @@ afterAll(() => server.close())
 afterEach(cleanup)
 
 beforeEach(() => {
-  const trait = { id: 't1', name: 'Mining', description: 'Mines', effects: { goods: { Iron: -0.1 }, tags: {} }, active: true, is_admin_override: false, can_be_permanent: true, can_be_event: false }
+  const trait = { id: 't1', name: 'Mining', description: 'Mines', effects: { supply: { goods: { Iron: 0.25 }, tags: {} }, demand: { goods: {}, tags: {} } }, active: true, is_admin_override: false, can_be_permanent: true, can_be_event: false }
   fake = server.useDatabase({
     admin_users: [{ id: 'boss', email: 'boss@x.test', role: 'super_admin' }],
     admin_audit_log: [],
@@ -47,12 +47,12 @@ beforeEach(() => {
       { id: 'i2', name: 'Iron', base_price: 30, tags: ['Metal'], components: [], active: true },
     ],
     cities: [
-      { id: 'c1', name: 'Katu', volatility: 0.1, location: { x: 0, y: 0 }, active: true },
-      { id: 'c2', name: 'Port', volatility: 0.1, location: { x: 9, y: 0 }, active: true, city_tag_assignments: [{ id: 'a1', tag_id: 't1', is_permanent: true, city_tags: trait }] },
+      { id: 'c1', name: 'Katu', size: 2, volatility: 0.1, location: { x: 0, y: 0 }, active: true },
+      { id: 'c2', name: 'Port', size: 0.5, volatility: 0.1, location: { x: 9, y: 0 }, active: true, city_tag_assignments: [{ id: 'a1', tag_id: 't1', is_permanent: true, city_tags: trait }] },
     ],
     city_tags: [trait],
     city_tag_assignments: [{ id: 'a1', city_id: 'c2', tag_id: 't1', is_permanent: true, active: true, expires_on_day: null, city_tags: trait }],
-    price_sheets: [{ id: 'ps', city_id: 'c2', item_id: 'i2', price: 20, integral: 1, items: { name: 'Iron', base_price: 30, tags: ['Metal'], active: true } }],
+    price_sheets: [{ id: 'ps', city_id: 'c2', item_id: 'i2', price: 30, stock_level: 1, items: { name: 'Iron', base_price: 30, tags: ['Metal'], active: true } }],
     map_config: [{ id: 'm', x_min: -5, x_max: 5, y_min: -5, y_max: 5 }],
     configurations: [],
     game_clock: [{ current_day: 4, day_length_minutes: 60, next_day_at: '2999-01-01T00:00:00Z', seconds_left: null }],
@@ -207,40 +207,47 @@ describe('Market', () => {
   it('shows targets and sets a price', async () => {
     await open('Market')
     fireEvent.change(await screen.findByLabelText('City'), { target: { value: 'c2' } })
-    await screen.findByText('30.3') // 30 × (0.2 + 0.9 × 0.9)
+    await screen.findByText('24.54') // 30 ÷ 1.25^0.9
+    await screen.findByText('300 of 300')
     fill('New price of Iron', '45.5')
     await click('Set')
     await screen.findByText('45.5')
-    expect(table('price_sheets')[0]).toMatchObject({ price: 45.5, integral: 0 })
+    await screen.findByText('189 of 300')
+    expect(table('price_sheets')[0].price).toBe(45.5)
   })
 
-  it('adds an override for an item and a category', async () => {
+  it('adds a market event that changes supply and demand', async () => {
     await open('Market')
-    await click('Add a price override')
-    const form = within(screen.getByText('Add a price override').parentElement)
+    await click('Add a market event')
+    const form = within(screen.getByText('Add a market event').parentElement)
+    const supply = within(form.getByRole('group', { name: 'Effect on supply' }))
+    const demand = within(form.getByRole('group', { name: 'Effect on demand' }))
     fill('City', 'c1', form)
     fill('Name', 'Festival', form)
     fill('Description', 'A party', form)
-    await click('Add', form)
-    await click('Add', form)
-    fill('Item 1', 'goods:Grain', form)
-    fill('Amount 1', '0.5', form)
-    fill('Item 2', 'tags:Metal', form)
-    fill('Amount 2', '-1', form)
-    fill('Days it affects demand', '3', form)
-    await click('Add override', form)
-    await saved(() => expect(table('city_tags')[1]).toMatchObject({ name: 'Festival', is_admin_override: true, effects: { goods: { Grain: 0.5 }, tags: { Metal: -1 } } }))
+    await click('Add', demand)
+    await click('Add', demand)
+    fill('Item 1', 'goods:Grain', demand)
+    fill('Amount 1', '0.5', demand)
+    fill('Item 2', 'tags:Metal', demand)
+    fill('Amount 2', '-1', demand)
+    await click('Add', supply)
+    fill('Item 1', 'goods:Iron', supply)
+    fill('Amount 1', '-0.4', supply)
+    fill('Days it lasts', '3', form)
+    await click('Add event', form)
+    await saved(() => expect(table('city_tags')[1]).toMatchObject({ name: 'Festival', is_admin_override: true, effects: { supply: { goods: { Iron: -0.4 }, tags: {} }, demand: { goods: { Grain: 0.5 }, tags: { Metal: -1 } } } }))
     expect(table('city_tag_assignments')[1]).toMatchObject({ city_id: 'c1', is_permanent: false, expires_on_day: 7 })
   })
 
-  it('ends and removes overrides', async () => {
-    const tag = { id: 'o', name: 'Festival', description: 'A party', effects: { goods: { Grain: 1 }, tags: {} }, is_admin_override: true, active: true }
+  it('ends and removes market events', async () => {
+    const tag = { id: 'o', name: 'Festival', description: 'A party', effects: { supply: { goods: {}, tags: {} }, demand: { goods: { Grain: 1 }, tags: {} } }, is_admin_override: true, active: true }
     table('city_tags').push(tag)
     table('city_tag_assignments').push({ id: 'ao', city_id: 'c1', tag_id: 'o', is_permanent: true, active: true, cities: { name: 'Katu' }, city_tags: tag })
     await open('Market')
     const override = await card('Festival in Katu')
     await click('End after the next day', override)
-    await override.findByText('Demand: Grain +1 (until day 5)')
+    await override.findByText('Demand: Grain +1. (until day 5)')
     await click('Remove now', override)
     await confirm('Remove now')
     await saved(() => expect(table('city_tags').map((t) => t.id)).toEqual(['t1']))
@@ -275,18 +282,20 @@ describe('World', () => {
     fill('Name', 'Reef')
     fill('Map position, x', '-1.5')
     fill('Map position, y', '2')
+    fill('Size', '1.5')
     await click('Add city')
-    await saved(() => expect(table('cities')[2]).toMatchObject({ name: 'Reef', volatility: 0.1, location: { x: -1.5, y: 2 } }))
+    await saved(() => expect(table('cities')[2]).toMatchObject({ name: 'Reef', size: 1.5, volatility: 0.1, location: { x: -1.5, y: 2 } }))
 
     const katu = await card('Katu')
     await click('Edit city', katu)
+    fill('Size', '3', katu)
     fill('Volatility', '0.3', katu)
     await click('Save city', katu)
-    await katu.findByText(/Volatility 0.3/)
+    await katu.findByText(/Size 3\. Volatility 0.3/)
     await click('Add a tag or event', katu)
     fill('Tag', 't1', katu)
     fireEvent.click(katu.getByLabelText('Permanent'))
-    fill('Days it affects demand', '2', katu)
+    fill('Days it lasts', '2', katu)
     await click('Add tag', katu)
     await saved(() => expect(table('city_tag_assignments')[1]).toMatchObject({ city_id: 'c1', tag_id: 't1', is_permanent: false, expires_on_day: 6 }))
 
@@ -302,18 +311,19 @@ describe('World', () => {
     await click('Add a tag')
     fill('Name', 'Flood')
     fill('Description', 'Wet')
-    await click('Add')
-    fill('Item 1', 'tags:Food')
-    fill('Amount 1', '0.05')
+    const supply = within(screen.getByRole('group', { name: 'Effect on supply' }))
+    await click('Add', supply)
+    fill('Item 1', 'tags:Food', supply)
+    fill('Amount 1', '-0.5', supply)
     fireEvent.click(screen.getByLabelText('Can happen as a random event'))
     await click('Add tag')
-    await saved(() => expect(table('city_tags')[1]).toMatchObject({ name: 'Flood', effects: { goods: {}, tags: { Food: 0.05 } }, can_be_event: true, can_be_permanent: false }))
+    await saved(() => expect(table('city_tags')[1]).toMatchObject({ name: 'Flood', effects: { supply: { goods: {}, tags: { Food: -0.5 } }, demand: { goods: {}, tags: {} } }, can_be_event: true, can_be_permanent: false }))
 
     const mining = await card('Mining')
     await click('Edit tag', mining)
-    fill('Amount 1', '-0.4', mining)
+    fill('Amount 1', '0.4', mining)
     await click('Save tag', mining)
-    await mining.findByText('Demand: Iron -0.4')
+    await mining.findByText('Supply: Iron +0.4.')
     await click('Retire', mining)
     await confirm('Retire')
     await button('Bring back', mining)
@@ -335,11 +345,13 @@ describe('Settings', () => {
     await open('Settings')
     fireEvent.change(await screen.findByLabelText('Chance per city, each day'), { target: { value: '0.5' } })
     await click('Save random events')
+    fill('Normal stock of each item in a city of size 1', '900')
+    await click('Save market size')
     fill("Multiply every ship's speed by", '2')
     await click('Save ship speed')
     fill('Most buys and sells in one trade', '4')
     await click('Save trade size')
-    await saved(() => expect(Object.fromEntries(table('configurations').map((c) => [c.key, c.value]))).toEqual({ random_tag_chance: 0.5, ship_speed_scalar: 2, max_trade_actions: 4 }))
+    await saved(() => expect(Object.fromEntries(table('configurations').map((c) => [c.key, c.value]))).toEqual({ random_tag_chance: 0.5, normal_stock: 900, ship_speed_scalar: 2, max_trade_actions: 4 }))
   })
 
   it('changes the day length', async () => {

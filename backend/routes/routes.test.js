@@ -18,7 +18,7 @@ beforeEach(() => {
       { id: 'p1', email: 'ann_1@example.com', gold: 100, home_port_id: 'home', archived: false, onboarding_complete: false },
       { id: 'gone', email: 'ann21@example.com', gold: 5, home_port_id: 'home', archived: true, onboarding_complete: true },
     ],
-    cities: [{ id: 'home', name: 'Home', location: { x: 0, y: 0 }, active: true }],
+    cities: [{ id: 'home', name: 'Home', size: 2, volatility: 0, location: { x: 0, y: 0 }, active: true }],
     items: [{ id: 'i1', name: 'Grain', active: true }],
     ships: [{ id: 's1', player_id: 'p1', name: 'Gull', speed: 1, cargo_capacity: 10, status: 'READY' }],
     ship_inventories: [{ id: 'si', ship_id: 's1', item_name: 'Grain', quantity: 6 }],
@@ -176,16 +176,21 @@ describe('admin routes', () => {
   })
 
   it('set a price, which then drifts back', async () => {
-    fake.tables().price_sheets = [{ id: 'ps', city_id: 'home', item_id: 'i1', price: 11, integral: 4, items: { name: 'Grain', base_price: 10, active: true, tags: [] } }]
-    expect((await call('admin', 'PUT', '/admin/market/home/i1', { price: 50 })).status).toBe(200)
-    expect((await call('admin', 'GET', '/admin/market/home')).body).toMatchObject([{ name: 'Grain', price: 50, target: 11 }])
-    expect(fake.tables().price_sheets[0].integral).toBe(0)
-    for (const price of [0, '5', null]) expect((await call('admin', 'PUT', '/admin/market/home/i1', { price })).status).toBe(400)
+    fake.tables().price_sheets = [{ id: 'ps', city_id: 'home', item_id: 'i1', price: 11, stock_level: 0.9, items: { name: 'Grain', base_price: 10, active: true, tags: [] } }]
+    expect((await call('admin', 'PUT', '/admin/market/home/i1', { price: 20 })).status).toBe(200)
+    expect((await call('admin', 'GET', '/admin/market/home')).body).toMatchObject([{ name: 'Grain', price: 20, target: 10, stock: 556, normal_stock: 1200 }])
+    for (const price of [0, '5', null, 100000]) expect((await call('admin', 'PUT', '/admin/market/home/i1', { price })).status).toBe(400)
   })
 
   it('delete the tag of a price override with it, so its name can be used again', async () => {
-    const override = { name: 'Festival', description: 'x', effects: { goods: { Grain: 1 }, tags: {} }, city_id: 'home', days: 2 }
-    expect((await call('admin', 'POST', '/admin/price-overrides', { ...override, effects: { goods: {}, tags: {} } })).status).toBe(400)
+    const override = { name: 'Festival', description: 'x', effects: { supply: { goods: {}, tags: {} }, demand: { goods: { Grain: 1 }, tags: {} } }, city_id: 'home', days: 2 }
+    const bad = [
+      { supply: { goods: {}, tags: {} }, demand: { goods: {}, tags: {} } }, // does nothing
+      { goods: { Grain: 1 }, tags: {} }, // the old format
+      { demand: { goods: { Grain: 1 }, tags: {} } },
+      { supply: { goods: {}, tags: {} }, demand: { goods: { Grain: '1' }, tags: {} } },
+    ]
+    for (const effects of bad) expect((await call('admin', 'POST', '/admin/price-overrides', { ...override, effects })).status).toBe(400)
     const { body } = await call('admin', 'POST', '/admin/price-overrides', override)
     expect(body.assignment).toMatchObject({ city_id: 'home', is_permanent: false, expires_on_day: 6 })
     fake.tables().city_tag_assignments[0].city_tags = { is_admin_override: true }
@@ -193,6 +198,26 @@ describe('admin routes', () => {
     expect(fake.tables().city_tag_assignments[0].expires_on_day).toBe(5)
     await call('admin', 'DELETE', `/admin/price-overrides/${body.assignment.id}`)
     expect([fake.tables().city_tags, fake.tables().city_tag_assignments]).toEqual([[], []])
+  })
+
+  it('need a sensible size for a city', async () => {
+    const city = { name: 'Home', size: 3, volatility: 0.1, location: { x: 0, y: 0 } }
+    expect((await call('admin', 'PUT', '/admin/cities/home', city)).body).toMatchObject({ size: 3 })
+    for (const size of [0, 101, '2', undefined]) expect((await call('admin', 'PUT', '/admin/cities/home', { ...city, size })).status).toBe(400)
+  })
+
+  it('settle prices after a reset, which still counts if that fails', async () => {
+    fake.onRpc('reset_game', () => ({ data: { current_day: 1 }, error: null }))
+    const tag = { active: true, effects: { supply: { goods: {}, tags: {} }, demand: { goods: { Grain: 1 }, tags: {} } } }
+    Object.assign(fake.tables().items[0], { base_price: 10, tags: [] })
+    fake.tables().city_tag_assignments = [{ id: 'a', city_id: 'home', active: true, is_permanent: true, city_tags: tag }]
+    fake.tables().price_sheets = [{ id: 'ps', city_id: 'home', item_id: 'i1', price: 10, stock_level: 1 }]
+    const reset = () => call('admin', 'POST', '/admin/game/reset', { confirm: 'RESET' })
+    expect((await reset()).status).toBe(200)
+    expect(fake.tables().price_sheets[0]).toMatchObject({ price: 18.66, stock_level: 0.5 })
+    fake.failTable('upsert', 'price_sheets')
+    expect((await reset()).status).toBe(200)
+    expect(audits()).toHaveLength(2)
   })
 
   it('reset only when confirmed', async () => {
@@ -248,7 +273,7 @@ describe('admin routes', () => {
   })
 
   it('do not let a tag edit change fields that are not editable', async () => {
-    fake.tables().city_tags.push({ id: 't1', name: 'Port', description: 'A port', effects: { goods: {}, tags: {} }, active: true })
+    fake.tables().city_tags.push({ id: 't1', name: 'Port', description: 'A port', effects: { supply: { goods: {}, tags: {} }, demand: { goods: {}, tags: {} } }, active: true })
     await call('admin', 'PUT', '/admin/city-tags/t1', { name: 'Harbor', active: false, id: 'other' })
     expect(fake.tables().city_tags[0]).toMatchObject({ id: 't1', name: 'Harbor', active: true })
   })

@@ -2,12 +2,14 @@ const supabase = require('../lib/supabase')
 const { UserError, unwrap } = require('../lib/errors')
 const { createChildLogger } = require('../lib/logger')
 const { validateConfiguration } = require('../utils/admin-validators')
+const { NORMAL_STOCK } = require('./pricing')
 
 const log = createChildLogger('settings')
 
 /** Used when a setting is missing or invalid. */
 const DEFAULTS = {
-  random_tag_chance: 0.25,
+  random_tag_chance: 0.2,
+  normal_stock: NORMAL_STOCK,
   ship_speed_scalar: 1,
   max_trade_actions: 10,
   starting_player_state: {

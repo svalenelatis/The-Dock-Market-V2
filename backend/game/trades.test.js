@@ -8,12 +8,15 @@ const { checkPlan, settle, sendShip, previewTrip, runTransactionProcessing } = r
 
 const buy = (itemName, quantity) => ({ type: 'buy', itemName, quantity })
 const sell = (itemName, quantity) => ({ type: 'sell', itemName, quantity })
-const MARKET = { Grain: { price: 10, active: true }, Iron: { price: 20, active: true }, Amber: { price: 5, active: false } }
+/** In a city this large, trades don't move prices. */
+const HUGE = 1e9
+const listing = (basePrice, extra) => ({ basePrice, level: 1, normal: HUGE, active: true, ...extra })
+const MARKET = { Grain: listing(10), Iron: listing(20), Amber: listing(5, { active: false }) }
 
 describe('settle', () => {
   it('records what was asked for and what happened, in order', () => {
     const after = settle([sell('Iron', 5), buy('Grain', 10)], { gold: 0, cargo: { Iron: 3 }, market: MARKET })
-    expect(after).toEqual({
+    expect(after).toMatchObject({
       gold: 0,
       cargo: { Iron: 0, Grain: 6 },
       results: [
@@ -24,13 +27,25 @@ describe('settle', () => {
   })
 
   it('buys everything affordable despite decimal rounding', () => {
-    const { gold, results } = settle([buy('Grain', 5)], { gold: 0.3, cargo: {}, market: { Grain: { price: 0.1, active: true } } })
+    const { gold, results } = settle([buy('Grain', 5)], { gold: 0.3, cargo: {}, market: { Grain: listing(0.1) } })
     expect(results[0].filled).toBe(3)
     expect(gold).toBe(0)
   })
 
   it('buys nothing when the player is in debt', () => {
     expect(settle([buy('Grain', 1)], { gold: -5, cargo: {}, market: MARKET })).toMatchObject({ gold: -5, results: [{ filled: 0 }] })
+  })
+
+  it('moves prices with every unit, and from one action to the next', () => {
+    const market = { Grain: listing(10, { normal: 600 }) }
+    const { gold, levels, results } = settle([buy('Grain', 15), buy('Grain', 15)], { gold: 1000, cargo: {}, market })
+    expect(results.map((r) => [r.filled, r.price])).toEqual([[15, 10.11], [15, 10.35]])
+    expect(gold).toBeCloseTo(1000 - results[0].total - results[1].total, 2)
+    expect(levels.Grain).toBeCloseTo(0.95)
+    expect(market.Grain.level).toBe(1) // the market that was passed in isn't changed
+
+    // Buying and then selling the same amount gains nothing
+    expect(settle([buy('Grain', 30), sell('Grain', 30)], { gold: 1000, cargo: {}, market }).gold).toBeCloseTo(1000, 1)
   })
 
   it('sells retired items but does not buy them', () => {
@@ -70,8 +85,8 @@ describe('with a database', () => {
     fake = createFakeSupabase({
       players: [{ id: 'p1', gold: 100, home_port_id: 'home' }],
       ships: [{ id: 's1', player_id: 'p1', speed: 1, cargo_capacity: 10, status: 'READY' }],
-      cities: [{ id: 'home', active: true, location: { x: 0, y: 0 } }, { id: 'port', active: true, location: { x: 3, y: 4 } }],
-      price_sheets: [{ city_id: 'port', price: 10, items: { name: 'Grain', active: true } }],
+      cities: [{ id: 'home', active: true, size: HUGE, location: { x: 0, y: 0 } }, { id: 'port', active: true, size: HUGE, location: { x: 3, y: 4 } }],
+      price_sheets: [{ city_id: 'port', item_id: 'grain', price: 10, stock_level: 1, items: { name: 'Grain', active: true, base_price: 10 } }],
       ship_inventories: [{ id: 'si', ship_id: 's1', item_name: 'Iron', quantity: 4 }],
       configurations: [{ key: 'max_trade_actions', value: 2 }],
       game_clock: [{ current_day: 3 }],
@@ -167,6 +182,44 @@ describe('with a database', () => {
     fake.failRpc('adjust_player_gold')
     await runTransactionProcessing(3)
     expect(trade().failure_reason).toBe('Something went wrong while settling this trade.')
+  })
+
+  describe('in a city of normal size', () => {
+    const cities = [{ id: 'home', active: true, size: 1, location: { x: 0, y: 0 } }, { id: 'port', active: true, size: 0.5, location: { x: 3, y: 4 } }]
+    const sheet = () => fake.tables().price_sheets[0]
+    const result = (id) => fake.tables().transactions.find((t) => t.id === id).results[0]
+
+    it('gives the ship that sailed first the best price, and saves the new price', async () => {
+      useSeed({
+        cities,
+        players: ['p1', 'p2'].map((id) => ({ id, gold: 1000, home_port_id: 'home' })),
+        ships: ['s1', 's2'].map((id, i) => ({ id, player_id: ['p1', 'p2'][i], speed: 1, cargo_capacity: 30, status: 'TRAVELING' })),
+        transactions: [
+          { ...arrived([buy('Grain', 30)]), id: 'second', player_id: 'p2', ship_id: 's2', created_at: '2030-01-02' },
+          { ...arrived([buy('Grain', 30)]), id: 'first' },
+        ],
+      })
+      await runTransactionProcessing(3)
+      expect(result('first').price).toBeGreaterThan(10)
+      expect(result('second').price).toBeGreaterThan(result('first').price)
+      expect(fake.tables().price_sheets).toHaveLength(1)
+      expect(sheet()).toMatchObject({ stock_level: 0.8, price: 12.22 }) // 60 of 300 are gone
+    })
+
+    it('uses the normal_stock setting', async () => {
+      useSeed({ cities, configurations: [{ key: 'normal_stock', value: 100 }], transactions: [arrived([buy('Grain', 5)])] })
+      await runTransactionProcessing(3)
+      expect(sheet().stock_level).toBe(0.9) // 5 of 50
+    })
+
+    it('takes nothing from the player when the stock cannot be saved', async () => {
+      useSeed({ cities, transactions: [arrived([buy('Grain', 5)])] })
+      fake.failTable('upsert', 'price_sheets')
+      await runTransactionProcessing(3)
+      expect(trade().status).toBe('FAILED')
+      expect(fake.tables().players[0].gold).toBe(100)
+      expect(fake.tables().ship_inventories).toHaveLength(1)
+    })
   })
 
   it('releases claimed trades for the next run when loading fails', async () => {

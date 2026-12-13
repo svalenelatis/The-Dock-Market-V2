@@ -11,7 +11,8 @@ const { route, assertValid } = require('../../utils/http')
 const router = Router()
 router.use(adminAuth)
 
-// A price override is a tag made for one city, marked is_admin_override.
+// A price override is a tag made for one city, marked is_admin_override. The admin
+// panel calls it a market event.
 
 /** GET /api/admin/price-overrides */
 router.get('/', route(async (req, res) => {
@@ -26,7 +27,7 @@ router.get('/', route(async (req, res) => {
 router.post('/', route(async (req, res) => {
   const { name, description, effects, city_id, is_permanent, days } = req.body
   assertValid(validateCityTag({ name, description, effects }))
-  if (Object.keys({ ...effects.goods, ...effects.tags }).length === 0) throw new UserError('Add at least one effect')
+  if (Object.values(effects).every(({ goods, tags }) => Object.keys({ ...goods, ...tags }).length === 0)) throw new UserError('Add at least one effect')
   if (!city_id) throw new UserError('city_id is required')
   if (!is_permanent) requireDuration(days)
   unwrap(await supabase.from('cities').select('id').eq('id', city_id).single(), 'City')

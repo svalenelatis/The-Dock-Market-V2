@@ -18,12 +18,13 @@ function baseSeed(overrides = {}) {
     players: [{ id: 'p1', gold: 100, home_port_id: HOME }],
     ships: [{ id: 's1', player_id: 'p1', speed: 1, status: 'TRAVELING' }],
     cities: [
-      { id: HOME, active: true, location: { x: 0, y: 0 } },
-      { id: PORT, active: true, location: { x: 3, y: 4 } },
+      // So large that trades don't move prices
+      { id: HOME, active: true, size: 1e9, location: { x: 0, y: 0 } },
+      { id: PORT, active: true, size: 1e9, location: { x: 3, y: 4 } },
     ],
     price_sheets: [
-      { city_id: PORT, price: 10, items: { name: 'Grain', active: true } },
-      { city_id: PORT, price: 20, items: { name: 'Iron', active: true } },
+      { city_id: PORT, item_id: 'grain', price: 10, stock_level: 1, items: { name: 'Grain', active: true, base_price: 10 } },
+      { city_id: PORT, item_id: 'iron', price: 20, stock_level: 1, items: { name: 'Iron', active: true, base_price: 20 } },
     ],
     ship_inventories: [],
     player_inventories: [],

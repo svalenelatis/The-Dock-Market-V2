@@ -4,7 +4,7 @@ import { createRequire } from 'module'
 const require = createRequire(import.meta.url)
 const supabase = require('../lib/supabase')
 const { createFakeSupabase } = require('../test-utils/fakeSupabase')
-const { runMarketUpdate, assignTag } = require('./market')
+const { runMarketUpdate, settlePrices, assignTag } = require('./market')
 
 const original = { from: supabase.from, rpc: supabase.rpc }
 let fake
@@ -13,9 +13,9 @@ const GRAIN = { id: 'i-grain', name: 'Grain', base_price: 10, tags: ['Food'], ac
 
 function seed(overrides = {}) {
   return {
-    cities: [{ id: 'c1', name: 'Katu', active: true, volatility: 0 }],
+    cities: [{ id: 'c1', name: 'Katu', active: true, size: 1, volatility: 0 }],
     items: [GRAIN],
-    price_sheets: [{ id: 'ps1', city_id: 'c1', item_id: 'i-grain', price: 10, demand_setpoint: 1, integral: 0 }],
+    price_sheets: [{ id: 'ps1', city_id: 'c1', item_id: 'i-grain', price: 10, stock_level: 1 }],
     city_tags: [],
     city_tag_assignments: [],
     ...overrides,
@@ -37,6 +37,7 @@ function assignment(effects, extra = {}, tag = {}) {
   }
 }
 
+const demand = (goods, tags = {}) => ({ supply: { goods: {}, tags: {} }, demand: { goods, tags } })
 const sheet = () => fake.tables().price_sheets[0]
 
 // 0.99 means no random event (the chance check fails). Price noise is off
@@ -48,47 +49,42 @@ afterEach(() => {
 })
 
 describe('prices', () => {
-  it('moves a price toward its target', async () => {
+  it('stay at the base price in a city without tags', async () => {
     useSeed(seed())
-    const result = await runMarketUpdate(10)
-    // target 11, error 1: 10 + 0.3 + 0.2
-    expect(sheet()).toMatchObject({ price: 10.5, integral: 0.2, demand_setpoint: 1 })
-    expect(result).toMatchObject({ itemsUpdated: 1, tagsRemoved: 0, tagsAdded: 0 })
+    expect(await runMarketUpdate(10)).toMatchObject({ itemsUpdated: 1, tagsRemoved: 0, tagsAdded: 0 })
+    expect(fake.tables().price_sheets).toEqual([{ id: 'ps1', city_id: 'c1', item_id: 'i-grain', price: 10, stock_level: 1 }])
   })
 
-  it('settles at 1.1 times the base price after overshooting', async () => {
-    useSeed(seed())
-    let highest = 0
-    for (let i = 0; i < 150; i++) {
-      await runMarketUpdate(10)
-      highest = Math.max(highest, sheet().price)
-    }
-    expect(highest).toBeGreaterThan(11)
-    expect(sheet().price).toBeCloseTo(11, 0)
-  })
-
-  it('adds item and category effects together', async () => {
-    useSeed(seed({ city_tag_assignments: [assignment({ goods: { Grain: 1 }, tags: { Food: 0.5, 'Luxury Goods': 5 } })] }))
+  it('rise over several days as demand uses up the stock, then settle', async () => {
+    useSeed(seed({ city_tag_assignments: [assignment(demand({ Grain: 0.5 }, { Food: 0.5, 'Luxury Goods': 5 }))] }))
     await runMarketUpdate(10)
-    expect(sheet().demand_setpoint).toBe(2.5)
+    expect(sheet()).toMatchObject({ price: 12.22, stock_level: 0.8 }) // 1 + 0.2 × (1 − 2)
+    for (let i = 0; i < 60; i++) await runMarketUpdate(10)
+    expect(sheet().price).toBe(18.66)
+    expect(sheet().stock_level).toBeCloseTo(0.5)
   })
 
-  it('never lets demand or price fall to zero', async () => {
-    useSeed(seed({ city_tag_assignments: [assignment({ goods: { Grain: -10 }, tags: {} })] }))
-    for (let i = 0; i < 20; i++) await runMarketUpdate(10)
-    expect(sheet().demand_setpoint).toBe(0.1)
-    expect(sheet().price).toBeGreaterThanOrEqual(0.01)
+  it('recover after a trade changed the stock', async () => {
+    useSeed(seed({ price_sheets: [{ id: 'ps1', city_id: 'c1', item_id: 'i-grain', price: 18.66, stock_level: 0.5 }] }))
+    await runMarketUpdate(10)
+    expect(sheet().stock_level).toBe(0.6)
   })
 
-  it('keeps random movement within the city volatility', async () => {
+  it('change at random by the volatility of the city', async () => {
     useSeed(seed({ cities: [{ id: 'c1', name: 'Katu', active: true, volatility: 0.5 }] }))
     Math.random.mockReturnValue(1)
     await runMarketUpdate(10)
-    expect(sheet().price).toBeCloseTo(10.5 * 1.05, 2)
+    expect(sheet().stock_level).toBe(1.1) // half as much again is made
+  })
+
+  it('start a new game where the tags make them settle', async () => {
+    useSeed(seed({ city_tag_assignments: [assignment(demand({ Grain: 1 }))] }))
+    await settlePrices()
+    expect(sheet()).toMatchObject({ price: 18.66, stock_level: 0.5 })
   })
 
   it('does not move the price of a retired item', async () => {
-    useSeed(seed({ items: [{ ...GRAIN, active: false }] }))
+    useSeed(seed({ items: [{ ...GRAIN, active: false }], city_tag_assignments: [assignment(demand({ Grain: 1 }))] }))
     await runMarketUpdate(10)
     expect(sheet().price).toBe(10)
   })
@@ -96,9 +92,9 @@ describe('prices', () => {
 
 describe('deleted tags', () => {
   it('have no effect on prices', async () => {
-    useSeed(seed({ city_tag_assignments: [assignment({ goods: { Grain: 5 }, tags: {} }, {}, { active: false })] }))
+    useSeed(seed({ city_tag_assignments: [assignment(demand({ Grain: 5 }), {}, { active: false })] }))
     await runMarketUpdate(10)
-    expect(sheet().demand_setpoint).toBe(1)
+    expect(sheet().stock_level).toBe(1)
   })
 })
 

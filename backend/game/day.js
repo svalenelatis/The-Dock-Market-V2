@@ -15,7 +15,7 @@ const log = createChildLogger('game-day')
  * Call the run* functions through lib/jobLock.js.
  *
  * `retry`: the step only throws before it has saved anything, so it can safely
- * be tried again. The market step can throw after moving some prices.
+ * be tried again. The market step can throw after moving the prices.
  */
 const STEPS = [
   { name: 'market', run: runMarketUpdate },

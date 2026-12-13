@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import AdminForm from './AdminForm'
 import TabNavigation from './TabNavigation'
-import { DURATION_FIELDS, categoriesOf, describeDuration, describeEffects, effectsField } from './effects'
+import { DURATION_FIELDS, categoriesOf, describeDuration, describeEffects, effectsFields, withEffects } from './effects'
 import { useAdminApi, useAdminData } from './useAdmin'
 import { ActionButton, Card, Opens, Panel, RetireButton, Waiting } from './ui'
 
@@ -38,7 +38,7 @@ function useSend(result) {
 
 const ITEM_FIELDS = [
   { name: 'base_price', label: 'Base price', type: 'number', step: 1, min: 0, max: 1000000 },
-  { name: 'tags', label: 'Categories', type: 'list', help: 'Separated by commas, such as: Food, Luxury Goods. Tags and overrides can affect a whole category.' },
+  { name: 'tags', label: 'Categories', type: 'list', help: 'Separated by commas, such as: Food, Luxury Goods. Tags and market events can affect a whole category.' },
   { name: 'components', label: 'Components', type: 'list', help: 'Separated by commas. For planned crafting recipes. They have no effect yet.' },
 ]
 
@@ -88,7 +88,8 @@ const CITY_FIELDS = [
   { name: 'name', label: 'Name', maxLength: 100 },
   { name: 'x', label: 'Map position, x', type: 'number', min: -1000, max: 1000 },
   { name: 'y', label: 'Map position, y', type: 'number', min: -1000, max: 1000 },
-  { name: 'volatility', label: 'Volatility', type: 'number', min: 0, max: 1, help: 'From 0 to 1. Prices change at random by up to a tenth of this each day.' },
+  { name: 'size', label: 'Size', type: 'number', min: 0.1, max: 100, help: 'A city of size 2 holds twice as much as one of size 1, so trades move its prices half as far. Size doesn\'t change where prices settle.' },
+  { name: 'volatility', label: 'Volatility', type: 'number', min: 0, max: 1, help: 'From 0 to 1. What the city makes changes at random by up to this share each day: 0.2 is up to 20%.' },
 ]
 const cityBody = ({ x, y, ...city }) => ({ ...city, location: { x, y } })
 
@@ -101,7 +102,7 @@ function Cities() {
     <Panel title="Cities">
       <Opens label="Add a city" variant="primary">
         {(close) => (
-          <AdminForm fields={CITY_FIELDS} initial={{ volatility: 0.1 }} submitLabel="Add city" onCancel={close} onSubmit={async (v) => { await send('POST', '/cities', cityBody(v)); close() }} />
+          <AdminForm fields={CITY_FIELDS} initial={{ size: 1, volatility: 0.1 }} submitLabel="Add city" onCancel={close} onSubmit={async (v) => { await send('POST', '/cities', cityBody(v)); close() }} />
         )}
       </Opens>
       {cities.data.map((city) => <City key={city.id} city={city} tags={tags.data} send={send} />)}
@@ -140,7 +141,7 @@ function City({ city, tags, send }) {
         </>
       )}
     >
-      <p>At ({city.location?.x}, {city.location?.y}). Volatility {city.volatility}.</p>
+      <p>At ({city.location?.x}, {city.location?.y}). Size {city.size}. Volatility {city.volatility}.</p>
       <ul className="mt-2 flex flex-wrap gap-2">
         {assigned.length === 0 && <li>No tags</li>}
         {assigned.map((a) => {
@@ -168,14 +169,14 @@ function Tags() {
   const fields = [
     { name: 'name', label: 'Name', maxLength: 100 },
     { name: 'description', label: 'Description', type: 'textarea', maxLength: 500 },
-    effectsField(items.data),
+    ...effectsFields(items.data),
     { name: 'can_be_permanent', label: 'Meant as a city trait', type: 'checkbox' },
     { name: 'can_be_event', label: 'Can happen as a random event', type: 'checkbox' },
   ]
   return (
-    <Panel title="Tags" help={`Tags change demand in the cities that have them, and prices follow demand. Give them to cities under Cities. Item categories in use: ${categoriesOf(items.data).join(', ') || 'none'}.`}>
+    <Panel title="Tags" help={`Tags change how much a city makes and uses, and prices follow over the next few days. Effects of several tags add up, but supply and demand stay between 0.1 and 5. Events need larger effects than city traits, because they are short. Give them to cities under Cities. Item categories in use: ${categoriesOf(items.data).join(', ') || 'none'}.`}>
       <Opens label="Add a tag" variant="primary">
-        {(close) => <AdminForm fields={fields} submitLabel="Add tag" onCancel={close} onSubmit={async (body) => { await send('POST', '/city-tags', body); close() }} />}
+        {(close) => <AdminForm fields={fields} submitLabel="Add tag" onCancel={close} onSubmit={async (v) => { await send('POST', '/city-tags', withEffects(v)); close() }} />}
       </Opens>
       {tags.data.map((tag) => (
         <Card
@@ -185,7 +186,7 @@ function Tags() {
           actions={(
             <>
               <Opens label="Edit tag">
-                {(close) => <AdminForm fields={fields} initial={tag} submitLabel="Save tag" onCancel={close} onSubmit={async (body) => { await send('PUT', `/city-tags/${tag.id}`, body); close() }} />}
+                {(close) => <AdminForm fields={fields} initial={{ ...tag, ...tag.effects }} submitLabel="Save tag" onCancel={close} onSubmit={async (v) => { await send('PUT', `/city-tags/${tag.id}`, withEffects(v)); close() }} />}
               </Opens>
               <RetireButton active={tag.active} message="It stops affecting prices, even in cities that have it, and no longer happens as an event." onChange={(active) => send('PUT', `/city-tags/${tag.id}/active`, { active })} />
             </>

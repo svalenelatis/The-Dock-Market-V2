@@ -2,102 +2,85 @@ const supabase = require('../lib/supabase')
 const { UserError, unwrap } = require('../lib/errors')
 const { getSetting } = require('./settings')
 const { getCurrentDay } = require('./clock')
+const { rateFor, settledLevel, nextLevel, priceAt, levelFor, highestPrice } = require('./pricing')
 
 /**
- * City prices and the tags that move them. See docs/game-design.md (Prices).
+ * City prices and the tags that move them. The rules for prices are in pricing.js.
+ * See docs/game-design.md (Prices).
  */
-
-const PRICE_MULTIPLIER_BASE = 0.2
-const PRICE_MULTIPLIER_SCALE = 0.9
-const DAILY_MOMENTUM = 0.3
-const INTEGRAL_CONTRIBUTION = 0.2
-const INTEGRAL_DECAY = 0.9
-const JITTER_INTENSITY = 0.1
-const MIN_PRICE = 0.01
-const MIN_DEMAND_SETPOINT = 0.1
-const BATCH_SIZE = 100
 
 const round = (value, places) => Math.round(value * 10 ** places) / 10 ** places
-
-/**
- * Demand for an item, given the effects of a city's tags.
- * @param {{ name: string, tags: string[] }} item
- * @param {Array<{ goods?: Record<string, number>, tags?: Record<string, number> }>} effects
- */
-function demandFor(item, effects) {
-  let demand = 1
-  for (const { goods = {}, tags = {} } of effects) {
-    demand += goods[item.name] || 0
-    for (const category of item.tags || []) demand += tags[category] || 0
-  }
-  return Math.max(demand, MIN_DEMAND_SETPOINT)
-}
-
-/** The price an item settles at. */
-function targetPrice(basePrice, demand) {
-  return basePrice * (PRICE_MULTIPLIER_BASE + demand * PRICE_MULTIPLIER_SCALE)
-}
-
-/**
- * One step of the price algorithm. Pure: no database and no randomness.
- * @param {object} p
- * @param {number} p.price - Current price
- * @param {number} p.integral - Drift carried over from earlier steps
- * @param {number} p.basePrice
- * @param {number} p.demand - From demandFor()
- * @param {number} p.jitter - Random change as a fraction, e.g. 0.01 for +1%
- * @returns {{ price: number, integral: number }}
- */
-function nextPrice({ price, integral, basePrice, demand, jitter }) {
-  const error = targetPrice(basePrice, demand) - price
-  const drift = integral * INTEGRAL_DECAY + error * INTEGRAL_CONTRIBUTION
-  const moved = Math.max(price + error * DAILY_MOMENTUM + drift, MIN_PRICE)
-  return { price: round(Math.max(moved * (1 + jitter), MIN_PRICE), 2), integral: round(drift, 3) }
-}
 
 /**
  * Move every price, then remove expired tags and start random events.
  * @param {number} day
  */
 async function runMarketUpdate(day) {
-  const cities = unwrap(await supabase.from('cities').select('id, name, volatility').eq('active', true), 'Cities')
-  const itemsUpdated = await updatePrices(cities)
+  const cities = await getOpenCities()
+  const itemsUpdated = await moveStock(cities, ({ volatility, ...rates }) => nextLevel({ ...rates, luck: volatility * (Math.random() * 2 - 1) }))
   const tagsRemoved = await removeExpiredTags(day)
   const tagsAdded = await startRandomEvents(cities, day)
   return { itemsUpdated, tagsRemoved, tagsAdded }
 }
 
-async function updatePrices(cities) {
+/** Put every city's stock and prices where its tags make them settle, for a new game. */
+async function settlePrices() {
+  await moveStock(await getOpenCities(), settledLevel)
+}
+
+async function getOpenCities() {
+  return unwrap(await supabase.from('cities').select('id, volatility').eq('active', true), 'Cities')
+}
+
+/**
+ * Change the stock of every item in these cities, and the prices with it. They are
+ * saved in one statement, so either all of them move or none do.
+ * @param {Array<{ id: string, volatility: number }>} cities
+ * @param {(p: { level: number, supply: number, demand: number, volatility: number }) => number} move - Returns the new level
+ * @returns {Promise<number>} How many prices were set
+ */
+async function moveStock(cities, move) {
   const [itemsRes, sheetsRes, assignmentsRes] = await Promise.all([
     supabase.from('items').select('id, name, base_price, tags').eq('active', true),
-    supabase.from('price_sheets').select('id, city_id, item_id, price, demand_setpoint, integral'),
+    supabase.from('price_sheets').select('city_id, item_id, stock_level'),
     supabase.from('city_tag_assignments').select('city_id, city_tags(effects, active)').eq('active', true),
   ])
   const itemsById = new Map(unwrap(itemsRes, 'Items').map((i) => [i.id, i]))
   const citiesById = new Map(cities.map((c) => [c.id, c]))
-
-  const effectsByCity = {}
-  for (const { city_id, city_tags: tag } of unwrap(assignmentsRes, 'City tags')) {
-    if (!tag?.active || !tag.effects) continue // a deleted tag has no effect
-    (effectsByCity[city_id] ||= []).push(tag.effects)
+  const tagsByCity = {}
+  for (const { city_id, ...assignment } of unwrap(assignmentsRes, 'City tags')) {
+    (tagsByCity[city_id] ||= []).push(assignment)
   }
 
-  const updates = []
-  for (const sheet of unwrap(sheetsRes, 'Prices')) {
-    const city = citiesById.get(sheet.city_id)
-    const item = itemsById.get(sheet.item_id)
-    if (!city || !item) continue // retired cities and items keep their last price
+  const rows = []
+  for (const { city_id, item_id, stock_level } of unwrap(sheetsRes, 'Prices')) {
+    const city = citiesById.get(city_id)
+    const item = itemsById.get(item_id)
+    if (!city || !item) continue // retired cities and items keep their stock and price
 
-    const demand = demandFor(item, effectsByCity[city.id] || [])
-    const jitter = city.volatility * JITTER_INTENSITY * (Math.random() * 2 - 1)
-    const next = nextPrice({ price: sheet.price, integral: sheet.integral, basePrice: item.base_price, demand, jitter })
-    updates.push({ id: sheet.id, city_id: city.id, item_id: item.id, demand_setpoint: round(demand, 3), ...next })
+    const level = move({ level: Number(stock_level), volatility: Number(city.volatility), ...ratesFor(item, tagsByCity[city_id] || []) })
+    rows.push({ city_id, item_id, basePrice: Number(item.base_price), level })
   }
+  await saveStock(rows)
+  return rows.length
+}
 
-  for (let i = 0; i < updates.length; i += BATCH_SIZE) {
-    unwrap(await supabase.from('price_sheets').upsert(updates.slice(i, i + BATCH_SIZE), { onConflict: 'id' }), 'Prices')
-  }
-  return updates.length
+/** Supply and demand for an item in a city with these tags. A retired tag has no effect. */
+function ratesFor(item, assignments) {
+  const effects = assignments.map((a) => a.city_tags).filter((tag) => tag?.active && tag.effects).map((tag) => tag.effects)
+  return { supply: rateFor('supply', item, effects), demand: rateFor('demand', item, effects) }
+}
+
+/**
+ * Save new stock levels with the prices they lead to. Only call it while running a day
+ * or through lib/jobLock.js: the levels replace what is saved.
+ * @param {Array<{ city_id: string, item_id: string, basePrice: number, level: number }>} rows
+ */
+async function saveStock(rows) {
+  if (rows.length === 0) return
+  unwrap(await supabase.from('price_sheets').upsert(rows.map(({ city_id, item_id, basePrice, level }) => (
+    { city_id, item_id, stock_level: round(level, 8), price: priceAt({ basePrice, level }) }
+  )), { onConflict: 'city_id,item_id' }), 'Prices')
 }
 
 async function removeExpiredTags(day) {
@@ -187,35 +170,57 @@ async function removeAssignment(id) {
 }
 
 /**
- * A city's prices, for the admin panel.
- * @returns {Promise<Array<{ item_id: string, name: string, active: boolean, base_price: number, price: number, target: number }>>}
+ * A city's prices and stock, for the admin panel.
+ * @returns {Promise<Array<{ item_id: string, name: string, active: boolean, base_price: number, price: number, target: number, stock: number, normal_stock: number }>>}
+ *   `target` is where the price settles if nothing changes
  */
 async function getCityPrices(cityId) {
-  const [sheetsRes, assignmentsRes] = await Promise.all([
-    supabase.from('price_sheets').select('item_id, price, items!inner(name, base_price, tags, active)').eq('city_id', cityId),
+  const [normal, sheetsRes, assignmentsRes] = await Promise.all([
+    getNormalStock([cityId]),
+    supabase.from('price_sheets').select('item_id, price, stock_level, items!inner(name, base_price, tags, active)').eq('city_id', cityId),
     supabase.from('city_tag_assignments').select('city_tags(effects, active)').eq('city_id', cityId).eq('active', true),
   ])
-  const effects = unwrap(assignmentsRes, 'City tags')
-    .filter(({ city_tags: tag }) => tag?.active && tag.effects)
-    .map(({ city_tags: tag }) => tag.effects)
+  const assignments = unwrap(assignmentsRes, 'City tags')
   return unwrap(sheetsRes, 'Prices')
-    .map(({ item_id, price, items: item }) => ({
+    .map(({ item_id, price, stock_level, items: item }) => ({
       item_id,
       name: item.name,
       active: item.active,
       base_price: item.base_price,
       price: Number(price),
-      target: round(targetPrice(item.base_price, demandFor(item, effects)), 2),
+      target: priceAt({ basePrice: Number(item.base_price), level: settledLevel(ratesFor(item, assignments)) }),
+      stock: Math.round(stock_level * normal[cityId]),
+      normal_stock: Math.round(normal[cityId]),
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** Set a price now. It moves back toward its target from the next day. Call it through lib/jobLock.js. */
+/**
+ * How much of each item these cities normally hold.
+ * @param {string[]} cityIds
+ * @returns {Promise<Record<string, number>>} By city ID
+ */
+async function getNormalStock(cityIds) {
+  const [perSize, citiesRes] = await Promise.all([
+    getSetting('normal_stock'),
+    supabase.from('cities').select('id, size').in('id', cityIds),
+  ])
+  return Object.fromEntries(unwrap(citiesRes, 'Cities').map((c) => [c.id, c.size * perSize]))
+}
+
+/**
+ * Set a price now, by changing the stock to match. It moves back toward its target
+ * from the next day. Call it through lib/jobLock.js.
+ */
 async function setPrice(cityId, itemId, price) {
-  if (typeof price !== 'number' || !(price >= MIN_PRICE && price <= 1000000)) throw new UserError('Price must be a number from 0.01 to 1,000,000')
-  const sheet = unwrap(await supabase.from('price_sheets').select('id, price').eq('city_id', cityId).eq('item_id', itemId).single(), 'Price')
-  unwrap(await supabase.from('price_sheets').update({ price: round(price, 2), integral: 0 }).eq('id', sheet.id), 'Price')
+  if (typeof price !== 'number' || !(price >= 0.01)) throw new UserError('Price must be a number of at least 0.01')
+  const sheet = unwrap(await supabase
+    .from('price_sheets').select('price, items!inner(base_price)').eq('city_id', cityId).eq('item_id', itemId).single(), 'Price')
+  const basePrice = Number(sheet.items.base_price)
+  const highest = highestPrice(basePrice)
+  if (price > highest) throw new UserError(`With this base price, the price can be at most ${highest}`)
+  await saveStock([{ city_id: cityId, item_id: itemId, basePrice, level: levelFor({ basePrice, price }) }])
   return { previous: Number(sheet.price) }
 }
 
-module.exports = { demandFor, nextPrice, runMarketUpdate, requireDuration, assignTag, removeAssignment, getCityPrices, setPrice }
+module.exports = { runMarketUpdate, settlePrices, saveStock, getNormalStock, requireDuration, assignTag, removeAssignment, getCityPrices, setPrice }

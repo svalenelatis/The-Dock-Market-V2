@@ -3,7 +3,8 @@ import { total, withItem } from './cargo'
 /**
  * What a planned trade would do at today's prices. This is only for the trade form:
  * the backend checks the plan again when the ship is sent, and settles it at the
- * prices on arrival (backend/game/trades.js).
+ * prices on arrival (backend/game/trades.js). Prices also move during an order there.
+ * That isn't included here, because it depends on city sizes, which players can't see.
  */
 
 const toCents = (gold) => Math.round(gold * 100)

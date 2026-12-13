@@ -51,7 +51,7 @@ afterEach(() => {
 beforeEach(() => {
   sessionStorage.clear()
   browser.session = newSession('p1')
-  const price = (city_id, name, value, active = true) => ({ id: `${city_id}-${name}`, city_id, item_id: name, price: value, integral: 0, items: { name, active, base_price: value, tags: [] } })
+  const price = (city_id, name, value, active = true) => ({ id: `${city_id}-${name}`, city_id, item_id: name, price: value, stock_level: 1, items: { name, active, base_price: value, tags: [] } })
   fake = server.useDatabase({
     admin_users: [{ id: 'boss', email: 'boss@x.test', role: 'admin' }],
     admin_audit_log: [],
@@ -62,7 +62,7 @@ beforeEach(() => {
     factories: [],
     transactions: [],
     items: [{ id: 'Grain', name: 'Grain', base_price: 10, tags: [], active: true }, { id: 'Iron', name: 'Iron', base_price: 30, tags: [], active: true }],
-    cities: [{ id: 'c1', name: 'Katu', volatility: 0, location: { x: 0, y: 0 }, active: true }, { id: 'c2', name: 'Port', volatility: 0, location: { x: 1, y: 0 }, active: true }],
+    cities: [{ id: 'c1', name: 'Katu', size: 1e9, volatility: 0, location: { x: 0, y: 0 }, active: true }, { id: 'c2', name: 'Port', size: 1e9, volatility: 0, location: { x: 1, y: 0 }, active: true }],
     city_tags: [],
     city_tag_assignments: [],
     price_sheets: [price('c2', 'Grain', 12), price('c2', 'Iron', 30), price('c2', 'Coal', 5, false)],
@@ -285,6 +285,7 @@ describe('playing', () => {
     await click('Port')
     const prices = within(await screen.findByRole('dialog', { hidden: true }))
     prices.getByText('$30.00')
+    table('price_sheets')[1].stock_level = 0.5 // so it has somewhere to go
     await runDay()
     await switchTabs()
     await waitFor(() => expect(prices.queryByText('$30.00')).toBeNull())

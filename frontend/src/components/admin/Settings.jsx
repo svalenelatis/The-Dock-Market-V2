@@ -4,6 +4,7 @@ import { Panel, Waiting } from './ui'
 
 const SIMPLE = [
   { key: 'random_tag_chance', title: 'Random events', label: 'Chance per city, each day', help: 'From 0 (never) to 1 (every day).', min: 0, max: 1 },
+  { key: 'normal_stock', title: 'Market size', label: 'Normal stock of each item in a city of size 1', help: 'From 50 to 10,000,000. Raise it when there are more players or bigger ships, or trades will move prices too far to make a profit. Prices don\'t jump when it changes.', min: 50, max: 10000000, step: 1 },
   { key: 'ship_speed_scalar', title: 'Ship speed', label: 'Multiply every ship\'s speed by', help: 'From 0.1 to 10. 1 is normal. It applies the next time a ship leaves a port.', min: 0.1, max: 10 },
   { key: 'max_trade_actions', title: 'Trade size', label: 'Most buys and sells in one trade', help: 'At least 1.', min: 1, step: 1 },
 ]

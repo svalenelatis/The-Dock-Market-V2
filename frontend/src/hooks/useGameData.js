@@ -24,11 +24,11 @@ async function read(query) {
 // The world. Anyone can read it.
 // ------------------------------------------------------------
 
-/** Cities that are open for trade. */
+/** Cities that are open for trade. Players can't read every column, so `select('*')` fails here. */
 export function useCities() {
   return useQuery({
     queryKey: ['cities'],
-    queryFn: () => read(supabase.from('cities').select('*').eq('active', true).order('name')),
+    queryFn: () => read(supabase.from('cities').select('id, name, location').eq('active', true).order('name')),
   })
 }
 

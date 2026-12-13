@@ -5,6 +5,8 @@ const { adjustPlayerGold, adjustPlayerItem, adjustShipItem, diffQuantities, roun
 const { getSetting } = require('./settings')
 const { getCurrentDay } = require('./clock')
 const { travelDays } = require('./travel')
+const { priceAt, fillOrder } = require('./pricing')
+const { saveStock, getNormalStock } = require('./market')
 
 const log = createChildLogger('trades')
 
@@ -131,21 +133,24 @@ async function sendShip(player, { shipId, targetCityId, actions }) {
 // ============================================================
 
 /**
- * Carry out a trade's actions at a city's current prices. Pure.
+ * Carry out a trade's actions in a city's market. Pure.
  *
- * A ship buys as many as the player can afford and sells as many as it has.
+ * Prices move with every unit, starting from the city's current ones. A ship buys as
+ * many as the player can afford and the city has, and sells as many as it has.
  * Items retired while the ship was at sea can still be sold, but not bought.
  *
  * @param {object[]} actions
  * @param {object} p
  * @param {number} p.gold
  * @param {Record<string, number>} p.cargo
- * @param {Record<string, { price: number, active: boolean }>} p.market
- * @returns {{ gold: number, cargo: Record<string, number>, results: object[] }}
+ * @param {Record<string, { basePrice: number, level: number, normal: number, active: boolean }>} p.market
+ * @returns {{ gold: number, cargo: Record<string, number>, levels: Record<string, number>, results: object[] }}
+ *   `levels` is the new stock level of each item that was traded. In `results`, `price` is the average.
  * @throws {UserError} If an action is invalid. Nothing from the trade applies.
  */
 function settle(actions, { gold, cargo, market }) {
   const hold = { ...cargo }
+  const levels = {}
   let purse = gold
 
   const results = actions.map((action, i) => {
@@ -154,26 +159,20 @@ function settle(actions, { gold, cargo, market }) {
     const { type, itemName, quantity: requested } = action
     const listing = market[itemName]
     if (!listing) throw new UserError(`${itemName} isn't traded there.`)
-    const { price } = listing
+    const now = { ...listing, level: levels[itemName] ?? listing.level }
 
-    let filled
-    if (type === 'sell') {
-      filled = Math.min(requested, hold[itemName] || 0)
-    } else if (!listing.active) {
-      filled = 0
-    } else {
-      // In cents, so 0.30 gold buys three items at 0.10
-      const affordable = price > 0 ? Math.floor(Math.max(Math.round(purse * 100), 0) / Math.round(price * 100)) : requested
-      filled = Math.min(requested, affordable)
-    }
+    let wanted = requested
+    if (type === 'sell') wanted = Math.min(requested, hold[itemName] || 0)
+    else if (!listing.active) wanted = 0
+    const { filled, total: value, level } = fillOrder(type, wanted, now, type === 'buy' ? purse : undefined)
 
-    const value = roundGold(price * filled)
+    if (filled > 0) levels[itemName] = level
     purse = roundGold(type === 'buy' ? purse - value : purse + value)
     hold[itemName] = (hold[itemName] || 0) + (type === 'buy' ? filled : -filled)
-    return { type, itemName, requested, filled, price, total: value }
+    return { type, itemName, requested, filled, price: filled > 0 ? roundGold(value / filled) : priceAt(now), total: value }
   })
 
-  return { gold: purse, cargo: hold, results }
+  return { gold: purse, cargo: hold, levels, results }
 }
 
 /**
@@ -295,13 +294,16 @@ async function loadState(trades) {
 }
 
 async function loadMarketAndCargo(cityIds, shipIds) {
-  const [pricesRes, cargoRes] = await Promise.all([
-    supabase.from('price_sheets').select('city_id, price, items!inner(name, active)').in('city_id', cityIds),
+  const [normal, pricesRes, cargoRes] = await Promise.all([
+    getNormalStock(cityIds),
+    supabase.from('price_sheets').select('city_id, item_id, stock_level, items!inner(name, active, base_price)').in('city_id', cityIds),
     supabase.from('ship_inventories').select('ship_id, item_name, quantity').in('ship_id', shipIds),
   ])
-  const marketByCity = {} // cityId -> item -> { price, active }
-  for (const { city_id, price, items } of unwrap(pricesRes, 'Prices')) {
-    (marketByCity[city_id] ||= {})[items.name] = { price: Number(price), active: items.active }
+  const marketByCity = {} // cityId -> item -> { itemId, active, basePrice, level, normal }
+  for (const { city_id, item_id, stock_level, items } of unwrap(pricesRes, 'Prices')) {
+    (marketByCity[city_id] ||= {})[items.name] = {
+      itemId: item_id, active: items.active, basePrice: Number(items.base_price), level: Number(stock_level), normal: normal[city_id],
+    }
   }
   const cargoByShip = {} // shipId -> item -> quantity
   for (const { ship_id, item_name, quantity } of unwrap(cargoRes, 'Cargo')) {
@@ -310,13 +312,21 @@ async function loadMarketAndCargo(cityIds, shipIds) {
   return { marketByCity, cargoByShip }
 }
 
-/** Settle one trade and save its gold and cargo. Later trades see the new state. */
+/**
+ * Settle one trade and save the city's stock, the gold and the cargo. Later trades see
+ * the new state. Stock goes first: if that fails, the player has lost nothing.
+ */
 async function settleTrade(trade, state) {
   const actions = trade.actions?.action
   if (!Array.isArray(actions) || actions.length === 0) throw new UserError('This trade has no actions.')
   const player = state.players[trade.player_id]
   const before = state.cargoByShip[trade.ship_id] || {}
-  const after = settle(actions, { gold: player.gold, cargo: before, market: state.marketByCity[trade.target_city_id] || {} })
+  const market = state.marketByCity[trade.target_city_id] || {}
+  const after = settle(actions, { gold: player.gold, cargo: before, market })
+
+  const traded = Object.entries(after.levels)
+  await saveStock(traded.map(([name, level]) => ({ city_id: trade.target_city_id, item_id: market[name].itemId, basePrice: market[name].basePrice, level })))
+  for (const [name, level] of traded) market[name].level = level
 
   const goldChange = roundGold(after.gold - player.gold)
   if (goldChange !== 0) await adjustPlayerGold(trade.player_id, goldChange)

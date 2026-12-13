@@ -38,7 +38,8 @@ describe('previewTrade', () => {
   })
 
   it('agrees with the backend', () => {
-    const market = Object.fromEntries(prices.map((p) => [p.itemName, p]))
+    // In a city so large that prices don't move during an order, which the form leaves out
+    const market = Object.fromEntries(prices.map((p) => [p.itemName, { active: p.active, basePrice: p.price, level: 1, normal: 1e9 }]))
     const steps = [buy('Grain', 1), buy('Grain', 3), buy('Iron', 2), buy('Coal', 1), sell('Grain', 5), sell('Grain', 6), sell('Coal', 2), sell('Iron', 1)]
     for (const a of steps) for (const b of steps) for (const c of steps) {
       const actions = [a, b, c]

@@ -39,9 +39,9 @@ export default function Overview() {
             {(close) => (
               <>
                 <div className="mb-3 space-y-2 text-sm text-gray-600">
-                  <p><b>Deletes for every player:</b> gold, items, ships, cargo, factories and trades. Events and temporary price overrides end.</p>
-                  <p><b>Keeps:</b> accounts, admins, home ports, cities, items, permanent tags and overrides, and settings.</p>
-                  <p>Prices return to base, players go through onboarding again, and the clock waits on day 1 until you resume it. This can't be undone.</p>
+                  <p><b>Deletes for every player:</b> gold, items, ships, cargo, factories and trades. Random events and temporary market events end.</p>
+                  <p><b>Keeps:</b> accounts, admins, home ports, cities, items, permanent tags and market events, and settings.</p>
+                  <p>Prices return to what is normal in each city, players go through onboarding again, and the clock waits on day 1 until you resume it. This can't be undone.</p>
                 </div>
                 <AdminForm
                   fields={[{ name: 'confirm', label: 'Type RESET to confirm', autoComplete: 'off' }]}
