@@ -125,7 +125,7 @@ The clock is one row in `game_clock`: the current day, the day length and when t
 
 ### Shutdown
 
-On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and waits up to 30 seconds for a running day. Railway's draining time must be longer than that, or it will stop the process first.
+On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and waits up to 30 seconds for a running day, then up to 5 more to save its logs. Set Railway's draining time to 40 seconds or more, or it will stop the process first.
 
 ## Admin panel
 
@@ -207,7 +207,7 @@ The trade form works out its own preview in `tradePlan.js`, so it can respond wh
 | `is missing or invalid; using the default` | A game setting needs fixing |
 | `PGRST303 ... retrying` | The PostgREST clock bug is back. See below. |
 
-**"JWT issued at future" (PGRST303):** hosted PostgREST before 14.18 rejects valid requests at random. [lib/supabase.js](../backend/lib/supabase.js) retries them, which is safe because rejected requests never ran. Keep the retry until the project is confirmed to be on 14.18 or later.
+**"JWT issued at future" (PGRST303):** hosted PostgREST before 14.18 rejects valid requests at random. [lib/supabase.js](../backend/lib/supabase.js) retries them, which is safe because rejected requests never ran. This project's PostgREST was updated in December 2026. The retry stays as a safety net and does nothing unless the error returns. If it appears in the logs, check the PostgREST version in the Supabase dashboard.
 
 **Redeploying** is safe at any time, but avoid doing it just as a day starts. An interrupted step isn't repeated.
 

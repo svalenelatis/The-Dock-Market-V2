@@ -7,7 +7,6 @@ Dock Market is a browser-based naval trading game. Players buy and sell goods ac
 - [docs/architecture.md](docs/architecture.md): how it's built and where things are
 - [docs/decisions.md](docs/decisions.md): why things are the way they are. Check it before "fixing" something odd.
 - [docs/backlog.md](docs/backlog.md): work that isn't scheduled
-- [docs/plan.md](docs/plan.md): the work in progress. Temporary, and the only place progress is tracked.
 
 ## Commands
 
@@ -51,7 +50,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 - **Column names:** `ships.cargo_capacity`, `factories.factory_type`, and the table `admin_audit_log`. `is_admin_override` is on `city_tags`, not on the assignment.
 - **Filtering on a joined table** in Supabase needs `!inner`, as in `select('*, city_tags!inner(*)')`. Without it, the filter doesn't remove any parent rows.
 - **`UPDATE` and `DELETE` in a database function need a `WHERE`**, or Supabase rejects it when called through the API.
-- **"JWT issued at future" (PGRST303)** is retried in `backend/lib/supabase.js`. Keep the retry until the project's PostgREST is confirmed to be 14.18 or later.
+- **"JWT issued at future" (PGRST303)** is retried in `backend/lib/supabase.js`. The project's PostgREST has been updated, and the retry stays as a safety net.
 
 ## History
 

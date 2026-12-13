@@ -6,8 +6,8 @@ const { createClient } = require('@supabase/supabase-js')
 // Older PostgREST versions (< 14.18) on hosted Supabase cached their clock and
 // intermittently rejected valid tokens with 401 / PGRST303. A rejected request
 // never reaches the database, so retrying is safe even for writes.
-// The real fix is upgrading the project's PostgREST to >= 14.18; this guard
-// keeps game jobs from failing in the meantime.
+// The real fix is PostgREST >= 14.18. This guard stays as a safety net: it does
+// nothing unless the error returns. See docs/decisions.md.
 // See: https://supabase.com/kb/troubleshooting/postgrest-error-pgrst303-jwt-issued-at-future-dc3630
 
 const JWT_SKEW_CODE = 'PGRST303'

@@ -138,7 +138,7 @@ cd frontend && npm test
 | Service | Platform | Notes |
 |---------|----------|-------|
 | Frontend | Vercel | Connect repo, set root to `frontend/` |
-| Backend | Railway | Connect repo, set root to `backend/` |
+| Backend | Railway | Connect repo, set root to `backend/`. Set the draining time to 40 seconds or more, so a running game day can finish during a redeploy. |
 | Database | Supabase | Free tier. Apply `supabase/migrations/` with `npx supabase db push --remote`, then `supabase/seed.sql` |
 
 ## License

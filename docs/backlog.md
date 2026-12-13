@@ -29,6 +29,10 @@ Work that isn't scheduled. Remove items when they are done.
 
 - **Reads stop at 1,000 rows**, the Supabase limit. Factories reach it at about 55 players who each hold every item. Some players would then silently miss production. Add paging before a larger launch.
 
+## Security
+
+- **Some game tables still grant write permissions to browser users,** such as `items`, `cities` and `admin_users`. RLS blocks the writes, so players can't change anything today. Revoking the grants would add a second layer.
+
 ## Code
 
 - There is no ESLint setup.

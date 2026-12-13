@@ -68,6 +68,8 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **Pages refresh when the day changes, not continuously.** Nothing else in the game changes by itself, and it keeps Supabase usage low. *Cost:* a gift from an admin appears only on the next refresh, such as when the player opens a page or comes back to the browser tab.
 
+**The PGRST303 retry stays after the PostgREST update.** It costs nothing unless the error returns, and protects anyone who installs the game on an older project.
+
 **Placeholder columns and settings stay.** They are listed in [game-design.md](game-design.md#planned-not-working-yet).
 
 **`CLAUDE.md` is public.** It helps anyone who installs the game, and contains nothing private.
