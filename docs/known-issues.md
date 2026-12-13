@@ -4,6 +4,8 @@ This backlog came out of a codebase survey in Dec 2026. It lists organizational 
 
 The playtest travel override is intentional and isn't tracked here; see `CLAUDE.md`.
 
+> **Stability and security issues that block the playtest are tracked separately and prioritized in [playtest-stability-plan.md](playtest-stability-plan.md).** That plan also covers problems found after this list was written: RLS write access, cron collisions, and non-idempotent processing.
+
 ## Backend
 
 ### Structure

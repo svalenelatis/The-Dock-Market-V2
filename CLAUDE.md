@@ -83,6 +83,7 @@ Baseline as of Dec 2026: 71 backend and 180 frontend tests, all passing. Env var
 - [docs/auth-architecture.md](docs/auth-architecture.md): JWT verification and the two Supabase clients
 - [docs/admin-panel-implementation-notes.md](docs/admin-panel-implementation-notes.md): schema mismatches and admin route decisions
 - [docs/frontend-navigation.md](docs/frontend-navigation.md): routes, guards, NavBar
+- [docs/playtest-stability-plan.md](docs/playtest-stability-plan.md): prioritized security and stability fixes for the playtest. **Current focus.**
 - [docs/known-issues.md](docs/known-issues.md): the cleanup backlog. Check it before refactoring.
 
 ## History
