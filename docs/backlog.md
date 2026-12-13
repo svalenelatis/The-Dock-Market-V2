@@ -10,7 +10,8 @@ Work that isn't scheduled. Remove items when they are done.
 - **Hints about the market** for everyone, such as price history, or the names of events in a city. Players only see today's prices.
 - **Trips with more than one stop.**
 - **Factory recipes from item components.** Armor and Weapons and Tools list Coal, which isn't an item yet.
-- **Factory notifications.** The Factories page shows "coming soon".
+- **Notifications:** tell players what happened while they were away, such as a ship arriving, a trade settling, or a factory making goods or skipping a day for want of inputs.
+- **Better onboarding, and a theme for it.** The onboarding pages are plain next to the rest of the game, and could show a new player more of how it works.
 
 ## Game balance
 
