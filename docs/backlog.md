@@ -16,7 +16,6 @@ Work that isn't scheduled. Remove items when they are done.
 
 - **Katu to Blue Harbor is too good a route.** It is one day's sail from where everyone starts, and Blue Harbor's traits (Mercantile, Lawless and Wealthy) raise the price of most expensive goods. It is the best route for Armor and Weapons, Building Materials, Tools and Clothing. Moving a trait such as Wealthy to a more distant city would spread trade out. Fine-tune routes after more playtesting.
 - **Maybe: cargo sizes.** Every item takes one cargo space, so expensive items are usually the best cargo. In simulations the best is nearly always one of the five that cost 70 or more.
-- Can a player go broke with no income? Check starting gold, and factories that are given inputs.
 
 ## Scale
 
