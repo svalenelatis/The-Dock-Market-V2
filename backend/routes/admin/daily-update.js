@@ -3,13 +3,24 @@ const adminAuth = require('../../middleware/admin')
 const { buildAuditRecord } = require('../../utils/audit')
 const supabase = require('../../lib/supabase')
 const { createChildLogger } = require('../../lib/logger')
+const { runExclusive } = require('../../lib/jobLock')
 const { normalizeJsonb } = require('../../utils/validators')
+const {
+  localDateString,
+  validateAction,
+  diffQuantities,
+  normalizeInputRequirements,
+  roundGold,
+} = require('../../utils/game-helpers')
 
 const log = createChildLogger('daily-update')
 
 const router = Router()
 
 router.use(adminAuth)
+
+// All endpoints run through runExclusive so a manual run can never overlap a
+// cron run (or another manual run). See lib/jobLock.js.
 
 // ============================================================
 // POST /api/admin/daily-update
@@ -19,25 +30,32 @@ router.post('/', async (req, res) => {
   const startTime = Date.now()
   const results = { market: null, transactions: null, factories: null, errors: [] }
 
-  try {
-    results.market = await runMarketUpdate()
-  } catch (err) {
-    log.error({ operation: 'runMarketUpdate', err }, `Market update failed: ${err.message}`)
-    results.errors.push(`Market update failed: ${err.message}`)
-  }
+  await runExclusive('manual:daily-update', async () => {
+    try {
+      results.market = await runMarketUpdate()
+    } catch (err) {
+      log.error({ operation: 'runMarketUpdate', err }, `Market update failed: ${err.message}`)
+      results.errors.push(`Market update failed: ${err.message}`)
+    }
 
-  try {
-    results.transactions = await runTransactionProcessing()
-  } catch (err) {
-    log.error({ operation: 'runTransactionProcessing', err }, `Transaction processing failed: ${err.message}`)
-    results.errors.push(`Transaction processing failed: ${err.message}`)
-  }
+    try {
+      results.transactions = await runTransactionProcessing()
+    } catch (err) {
+      log.error({ operation: 'runTransactionProcessing', err }, `Transaction processing failed: ${err.message}`)
+      results.errors.push(`Transaction processing failed: ${err.message}`)
+    }
 
-  try {
-    results.factories = await runFactoryProcessing()
-  } catch (err) {
-    log.error({ operation: 'runFactoryProcessing', err }, `Factory processing failed: ${err.message}`)
-    results.errors.push(`Factory processing failed: ${err.message}`)
+    try {
+      results.factories = await runFactoryProcessing()
+    } catch (err) {
+      log.error({ operation: 'runFactoryProcessing', err }, `Factory processing failed: ${err.message}`)
+      results.errors.push(`Factory processing failed: ${err.message}`)
+    }
+  })
+
+  // Surface per-item write errors from the steps that completed
+  for (const step of ['transactions', 'factories']) {
+    for (const msg of results[step]?.errors || []) results.errors.push(`${step}: ${msg}`)
   }
 
   const elapsed = Date.now() - startTime
@@ -70,7 +88,7 @@ router.post('/', async (req, res) => {
 // ============================================================
 router.post('/market', async (req, res) => {
   try {
-    const result = await runMarketUpdate()
+    const result = await runExclusive('manual:market', runMarketUpdate)
     log.info({ operation: 'runMarketUpdate', itemsUpdated: result.itemsUpdated, tagsRemoved: result.tagsRemoved, tagsAdded: result.tagsAdded }, 'Market update completed')
     return res.status(200).json(result)
   } catch (err) {
@@ -85,7 +103,7 @@ router.post('/market', async (req, res) => {
 // ============================================================
 router.post('/transactions', async (req, res) => {
   try {
-    const result = await runTransactionProcessing()
+    const result = await runExclusive('manual:transactions', runTransactionProcessing)
     log.info({ operation: 'runTransactionProcessing', processed: result.processed, failed: result.failed }, 'Transaction processing completed')
     return res.status(200).json(result)
   } catch (err) {
@@ -100,7 +118,7 @@ router.post('/transactions', async (req, res) => {
 // ============================================================
 router.post('/factories', async (req, res) => {
   try {
-    const result = await runFactoryProcessing()
+    const result = await runExclusive('manual:factories', runFactoryProcessing)
     log.info({ operation: 'runFactoryProcessing', processed: result.processed }, 'Factory processing completed')
     return res.status(200).json(result)
   } catch (err) {
@@ -109,10 +127,41 @@ router.post('/factories', async (req, res) => {
   }
 })
 
+// NOTE: the run* functions below are NOT locked themselves. Callers (the
+// endpoints above and lib/scheduler.js) must wrap them in runExclusive.
 module.exports = router
 module.exports.runMarketUpdate = runMarketUpdate
 module.exports.runTransactionProcessing = runTransactionProcessing
 module.exports.runFactoryProcessing = runFactoryProcessing
+module.exports.sweepStuckShips = sweepStuckShips
+
+
+// ============================================================
+// SHARED WRITE HELPERS
+// ============================================================
+
+/**
+ * Call a Postgres function (migration 017) and throw on error.
+ * adjust_* functions apply deltas atomically, so concurrent writers
+ * (e.g. a player's inventory transfer) are never overwritten.
+ */
+async function rpcOrThrow(fn, args) {
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) throw new Error(`${fn} failed: ${error.message}`)
+  return data
+}
+
+function adjustPlayerGold(playerId, delta) {
+  return rpcOrThrow('adjust_player_gold', { p_player_id: playerId, p_delta: roundGold(delta) })
+}
+
+function adjustPlayerItem(playerId, itemName, delta) {
+  return rpcOrThrow('adjust_player_item', { p_player_id: playerId, p_item_name: itemName, p_delta: delta })
+}
+
+function adjustShipItem(shipId, itemName, delta) {
+  return rpcOrThrow('adjust_ship_item', { p_ship_id: shipId, p_item_name: itemName, p_delta: delta })
+}
 
 
 // ============================================================
@@ -221,8 +270,7 @@ async function runMarketUpdate() {
   }
 
   // 5. Handle expired tags + random events
-  const todayNow = new Date()
-  const today = `${todayNow.getFullYear()}-${String(todayNow.getMonth() + 1).padStart(2, '0')}-${String(todayNow.getDate()).padStart(2, '0')}`
+  const today = localDateString()
   const { data: expired } = await supabase
     .from('city_tag_assignments')
     .select('id')
@@ -288,309 +336,430 @@ async function runMarketUpdate() {
 
 
 // ============================================================
-// TRANSACTION PROCESSING — batched
+// TRANSACTION PROCESSING
 // ============================================================
+//
+// Safety model (docs/playtest-stability-plan.md D3/D4):
+//   1. Claim: due PENDING rows are atomically flipped to EXECUTING. Only
+//      claimed rows are processed, so a rerun or overlapping run can never
+//      process the same transaction twice.
+//   2. Compute: all buy/sell logic runs in memory per transaction.
+//   3. Apply: each transaction's effects are written as deltas (gold, cargo)
+//      via atomic SQL functions, every write is checked, and the transaction
+//      is marked COMPLETED or FAILED.
+//   4. Sweep: any ship left non-READY with no PENDING/EXECUTING transaction
+//      is reset to READY, so no ship can be stranded.
 
 async function runTransactionProcessing() {
-  // Use local date to avoid UTC offset causing off-by-one errors.
-  // toISOString() returns UTC which can be a day ahead depending on timezone.
-  const now = new Date()
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const today = localDateString()
+  const errors = []
 
-  // 1. Fetch all pending transactions due today (with ship info)
-  const { data: transactions, error: txError } = await supabase
+  // 0. Recover rows left EXECUTING by an interrupted run (crash / kill mid-run).
+  // Jobs are serialized, so nothing else can legitimately be EXECUTING now.
+  // Their effects may be partially applied, so they are failed (never retried)
+  // and their ships are freed by the sweep below.
+  const { data: stale, error: staleError } = await supabase
     .from('transactions')
-    .select('*')
+    .update({ status: 'FAILED' })
+    .eq('status', 'EXECUTING')
+    .select('id, player_id, ship_id')
+  if (staleError) {
+    log.error({ operation: 'recoverStaleExecuting', err: staleError }, 'Failed to recover stale EXECUTING transactions')
+  } else if (stale && stale.length > 0) {
+    log.error({ operation: 'recoverStaleExecuting', transactions: stale }, `Marked ${stale.length} transaction(s) left EXECUTING by an interrupted run as FAILED — review these players`)
+  }
+
+  // 1. Claim all due PENDING transactions
+  const { data: claimed, error: claimError } = await supabase
+    .from('transactions')
+    .update({ status: 'EXECUTING' })
     .eq('status', 'PENDING')
     .lte('scheduled_date', today)
+    .select('*')
 
-  if (txError) throw new Error(`Fetch transactions: ${txError.message}`)
-  if (!transactions || transactions.length === 0) return { processed: 0, failed: 0 }
+  if (claimError) throw new Error(`Claim transactions: ${claimError.message}`)
 
-  // 2. Batch-fetch all players and ships involved
+  if (!claimed || claimed.length === 0) {
+    const shipsRecovered = await sweepStuckShips()
+    return { processed: 0, failed: 0, shipsRecovered, errors }
+  }
+
+  // Process in creation order so chained transactions behave deterministically
+  const transactions = [...claimed].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+
+  // 2. Load everything needed. If this fails nothing has been written yet,
+  // so release the claim and let the next run retry.
+  let ctx
+  try {
+    ctx = await loadTransactionContext(transactions)
+  } catch (err) {
+    const ids = transactions.map((t) => t.id)
+    const { error: releaseError } = await supabase
+      .from('transactions')
+      .update({ status: 'PENDING' })
+      .in('id', ids)
+      .eq('status', 'EXECUTING')
+    if (releaseError) {
+      log.error({ operation: 'releaseClaim', err: releaseError, ids }, 'Failed to release claimed transactions; next run will mark them FAILED')
+    }
+    throw err
+  }
+
+  const { playerMap, shipMap, priceIndex, shipInvMap } = ctx
+
+  // 3. Compute each transaction in memory
+  const runningGold = {} // playerId -> gold after earlier transactions in this batch
+  const outcomes = []    // { tx, ok, isReturn, goldDelta, cargoDeltas, error }
+
+  for (const tx of transactions) {
+    const actions = tx.actions?.action
+    const isReturn = Array.isArray(actions) && actions.some((a) => a?.type === 'return')
+
+    try {
+      if (!Array.isArray(actions) || actions.length === 0) throw new Error('Invalid actions')
+      for (const action of actions) {
+        const problem = validateAction(action)
+        if (problem) throw new Error(problem)
+      }
+
+      const player = playerMap[tx.player_id]
+      if (!player) throw new Error('Player not found')
+      if (!shipMap[tx.ship_id]) throw new Error('Ship not found')
+
+      if (isReturn) {
+        outcomes.push({ tx, ok: true, isReturn: true, goldDelta: 0, cargoDeltas: {} })
+        continue
+      }
+
+      const cityPrices = priceIndex[tx.target_city_id] || {}
+      const cargoBefore = shipInvMap[tx.ship_id] || {}
+      const cargo = { ...cargoBefore } // work on a copy; committed only on success
+      const goldBefore = runningGold[tx.player_id] ?? Number(player.gold)
+      let gold = goldBefore
+
+      for (const action of actions) {
+        const price = cityPrices[action.itemName]
+        if (price === undefined) throw new Error(`No price for ${action.itemName} in target city`)
+
+        if (action.type === 'buy') {
+          const qty = Math.min(action.quantity, Math.floor(gold / price))
+          if (qty > 0) {
+            gold -= price * qty
+            cargo[action.itemName] = (cargo[action.itemName] || 0) + qty
+          }
+          if (qty < action.quantity) {
+            log.info({ transactionId: tx.id, item: action.itemName, requested: action.quantity, filled: qty, gold }, 'Partial buy — insufficient gold')
+          }
+        } else if (action.type === 'sell') {
+          const qty = Math.min(action.quantity, cargo[action.itemName] || 0)
+          if (qty > 0) {
+            cargo[action.itemName] -= qty
+            gold += price * qty
+          }
+          if (qty < action.quantity) {
+            log.info({ transactionId: tx.id, item: action.itemName, requested: action.quantity, filled: qty }, 'Partial sell — insufficient cargo')
+          }
+        }
+      }
+
+      // Commit to in-memory state so later transactions in the batch see it
+      runningGold[tx.player_id] = gold
+      shipInvMap[tx.ship_id] = cargo
+      outcomes.push({
+        tx,
+        ok: true,
+        isReturn: false,
+        goldDelta: gold - goldBefore,
+        cargoDeltas: diffQuantities(cargoBefore, cargo),
+      })
+    } catch (err) {
+      log.warn({ operation: 'processTransaction', transactionId: tx.id, playerId: tx.player_id, shipId: tx.ship_id, targetCityId: tx.target_city_id, err }, `Transaction failed: ${err.message}`)
+      outcomes.push({ tx, ok: false, isReturn, error: err.message })
+    }
+  }
+
+  // 4. Apply effects, one transaction at a time
+  const completedIds = []
+  const failedIds = []
+  const needsReturnTrip = [] // trade transactions whose ship must sail home
+  const shipsToReady = new Set()
+  const returnedShips = new Set()
+
+  for (const o of outcomes) {
+    const { tx } = o
+
+    if (!o.ok) {
+      failedIds.push(tx.id)
+      // A failed outbound trade still needs to bring the ship home.
+      // A failed return trip is left to the sweep (ship -> READY, cargo stays aboard).
+      if (!o.isReturn) needsReturnTrip.push(tx)
+      continue
+    }
+
+    try {
+      if (o.isReturn) {
+        // Unload the ship once, even if several return trips for it were claimed
+        if (!returnedShips.has(tx.ship_id)) {
+          returnedShips.add(tx.ship_id)
+          const cargo = shipInvMap[tx.ship_id] || {}
+          for (const [itemName, qty] of Object.entries(cargo)) {
+            if (qty <= 0) continue
+            await adjustPlayerItem(tx.player_id, itemName, qty)
+            await adjustShipItem(tx.ship_id, itemName, -qty)
+          }
+          shipInvMap[tx.ship_id] = {}
+        }
+        shipsToReady.add(tx.ship_id)
+      } else {
+        if (o.goldDelta !== 0) await adjustPlayerGold(tx.player_id, o.goldDelta)
+        for (const [itemName, delta] of Object.entries(o.cargoDeltas)) {
+          await adjustShipItem(tx.ship_id, itemName, delta)
+        }
+        needsReturnTrip.push(tx)
+      }
+      completedIds.push(tx.id)
+    } catch (err) {
+      // Effects may be partially applied. Fail the transaction (never retried)
+      // and send the ship home; the error is logged for manual review.
+      log.error({ operation: 'applyTransaction', transactionId: tx.id, playerId: tx.player_id, shipId: tx.ship_id, err }, `Failed applying transaction effects: ${err.message}`)
+      errors.push(`Transaction ${tx.id}: ${err.message}`)
+      failedIds.push(tx.id)
+      if (!o.isReturn) needsReturnTrip.push(tx)
+    }
+  }
+
+  // 5. Record outcomes
+  await updateTransactionStatus(completedIds, 'COMPLETED', errors)
+  await updateTransactionStatus(failedIds, 'FAILED', errors)
+
+  // 6. Ships back home -> READY
+  if (shipsToReady.size > 0) {
+    const { error } = await supabase.from('ships').update({ status: 'READY' }).in('id', [...shipsToReady])
+    if (error) {
+      log.error({ operation: 'setShipsReady', err: error }, 'Failed to set returned ships READY')
+      errors.push(`Set ships READY: ${error.message}`)
+    }
+  }
+
+  // 7. Ships finished trading (or failed) -> RETURNING + schedule the return trip
+  if (needsReturnTrip.length > 0) {
+    await scheduleReturnTrips(needsReturnTrip, shipMap, playerMap, errors)
+  }
+
+  // 8. Safety net: free any ship with no transaction to bring it home
+  const shipsRecovered = await sweepStuckShips()
+
+  const processed = completedIds.length
+  const failed = failedIds.length
+  return { processed, failed, shipsRecovered, errors }
+}
+
+/**
+ * Fetch players, ships, prices and cargo for a batch of transactions.
+ * Throws on any read error.
+ */
+async function loadTransactionContext(transactions) {
   const playerIds = [...new Set(transactions.map((t) => t.player_id))]
   const shipIds = [...new Set(transactions.map((t) => t.ship_id))]
   const cityIds = [...new Set(transactions.map((t) => t.target_city_id))]
 
-  const [playersRes, shipsRes] = await Promise.all([
+  const [playersRes, shipsRes, pricesRes, cargoRes] = await Promise.all([
     supabase.from('players').select('id, gold, home_port_id').in('id', playerIds),
     supabase.from('ships').select('id, player_id, speed').in('id', shipIds),
+    supabase.from('price_sheets').select('city_id, price, items!inner(name)').in('city_id', cityIds),
+    supabase.from('ship_inventories').select('ship_id, item_name, quantity').in('ship_id', shipIds),
   ])
 
-  const playerMap = Object.fromEntries((playersRes.data || []).map((p) => [p.id, { ...p }]))
+  if (playersRes.error) throw new Error(`Fetch players: ${playersRes.error.message}`)
+  if (shipsRes.error) throw new Error(`Fetch ships: ${shipsRes.error.message}`)
+  if (pricesRes.error) throw new Error(`Fetch price_sheets: ${pricesRes.error.message}`)
+  if (cargoRes.error) throw new Error(`Fetch ship_inventories: ${cargoRes.error.message}`)
+
+  const playerMap = Object.fromEntries((playersRes.data || []).map((p) => [p.id, p]))
   const shipMap = Object.fromEntries((shipsRes.data || []).map((s) => [s.id, s]))
 
-  // 3. Fetch all price sheets for involved cities (for price lookups)
-  const { data: priceData } = await supabase
-    .from('price_sheets')
-    .select('city_id, price, items!inner(name)')
-    .in('city_id', cityIds)
-
-  // Index: cityId -> itemName -> price
-  const priceIndex = {}
-  for (const row of (priceData || [])) {
+  const priceIndex = {} // cityId -> itemName -> price
+  for (const row of (pricesRes.data || [])) {
     if (!priceIndex[row.city_id]) priceIndex[row.city_id] = {}
-    priceIndex[row.city_id][row.items.name] = row.price
+    priceIndex[row.city_id][row.items.name] = Number(row.price)
   }
 
-  // 4. Fetch all ship inventories for involved ships
-  const { data: allShipInv } = await supabase
-    .from('ship_inventories')
-    .select('ship_id, item_name, quantity')
-    .in('ship_id', shipIds)
-
-  // Index: shipId -> { itemName: quantity }
-  const shipInvMap = {}
-  for (const row of (allShipInv || [])) {
+  const shipInvMap = {} // shipId -> itemName -> quantity
+  for (const row of (cargoRes.data || [])) {
     if (!shipInvMap[row.ship_id]) shipInvMap[row.ship_id] = {}
     shipInvMap[row.ship_id][row.item_name] = row.quantity
   }
 
-  // 5. Process each transaction in memory
-  let processed = 0
-  let failed = 0
-  const completedTxIds = []
-  const failedTxIds = []
-  const shipInvWrites = {} // shipId -> { itemName: newQuantity }
-  const goldUpdates = {}   // playerId -> newGold
-  const returnTrips = []   // transactions to create for return voyages
-
-  for (const tx of transactions) {
-    try {
-      const actions = tx.actions?.action
-      if (!actions || !Array.isArray(actions)) throw new Error('Invalid actions')
-
-      const player = playerMap[tx.player_id]
-      if (!player) throw new Error('Player not found')
-
-      const cityPrices = priceIndex[tx.target_city_id] || {}
-      const shipInv = shipInvMap[tx.ship_id] || {}
-
-      // Use running gold from playerMap (so multiple tx for same player chain correctly)
-      let currentGold = goldUpdates[tx.player_id] !== undefined ? goldUpdates[tx.player_id] : player.gold
-
-      for (const action of actions) {
-        if (action.type === 'return') {
-          // Return trip: transfer ship inventory to player inventory (handled after DB writes)
-          // Just mark as completed — the return logic runs below
-          continue
-        }
-
-        const price = cityPrices[action.itemName]
-        if (price === undefined) {
-          throw new Error(`No price for ${action.itemName} in target city`)
-        }
-
-        if (action.type === 'buy') {
-          const cost = price * action.quantity
-          if (currentGold < cost) {
-            // Partial fill: buy as much as the player can afford
-            const affordableQty = Math.floor(currentGold / price)
-            if (affordableQty > 0) {
-              currentGold -= price * affordableQty
-              shipInv[action.itemName] = (shipInv[action.itemName] || 0) + affordableQty
-              log.info({ item: action.itemName, requested: action.quantity, filled: affordableQty, gold: currentGold }, 'Partial fill — insufficient gold for full quantity')
-            } else {
-              log.info({ item: action.itemName, requested: action.quantity, gold: currentGold }, 'Skipped buy — cannot afford even 1 unit')
-            }
-          } else {
-            currentGold -= cost
-            shipInv[action.itemName] = (shipInv[action.itemName] || 0) + action.quantity
-          }
-        } else if (action.type === 'sell') {
-          const available = shipInv[action.itemName] || 0
-          const sellQty = Math.min(action.quantity, available)
-          if (sellQty > 0) {
-            shipInv[action.itemName] -= sellQty
-            currentGold += price * sellQty
-            if (sellQty < action.quantity) {
-              log.info({ item: action.itemName, requested: action.quantity, filled: sellQty }, 'Partial fill — insufficient inventory for full sell quantity')
-            }
-          } else {
-            log.info({ item: action.itemName, requested: action.quantity, available: 0 }, 'Skipped sell — no inventory available')
-          }
-        }
-      }
-
-      // Commit changes to in-memory state
-      goldUpdates[tx.player_id] = currentGold
-      shipInvMap[tx.ship_id] = { ...shipInv }
-      shipInvWrites[tx.ship_id] = { ...shipInv }
-      completedTxIds.push(tx.id)
-
-      // If this is a return trip, ship goes to READY. Otherwise, schedule a return.
-      const isReturnTrip = actions.some((a) => a.type === 'return')
-      if (!isReturnTrip) {
-        returnTrips.push(tx)
-      }
-      processed++
-    } catch (err) {
-      log.warn({
-        operation: 'processTransaction',
-        transactionId: tx.id,
-        playerId: tx.player_id,
-        shipId: tx.ship_id,
-        targetCityId: tx.target_city_id,
-        err,
-      }, `Transaction failed: ${err.message}`)
-      failedTxIds.push(tx.id)
-      failed++
-    }
-  }
-
-  // 6. Write all changes to the database in batches
-
-  // Update gold for all affected players
-  for (const [playerId, newGold] of Object.entries(goldUpdates)) {
-    await supabase.from('players').update({ gold: newGold }).eq('id', playerId)
-  }
-
-  // Update ship inventories
-  for (const [shipId, inv] of Object.entries(shipInvWrites)) {
-    // Delete all current rows and re-insert (simpler than diffing)
-    await supabase.from('ship_inventories').delete().eq('ship_id', shipId)
-
-    const rows = Object.entries(inv)
-      .filter(([, qty]) => qty > 0)
-      .map(([itemName, quantity]) => ({ ship_id: shipId, item_name: itemName, quantity }))
-
-    if (rows.length > 0) {
-      await supabase.from('ship_inventories').insert(rows)
-    }
-  }
-
-  // Mark completed transactions
-  if (completedTxIds.length > 0) {
-    await supabase.from('transactions').update({ status: 'COMPLETED' }).in('id', completedTxIds)
-  }
-
-  // Mark failed transactions and recover ships
-  if (failedTxIds.length > 0) {
-    await supabase.from('transactions').update({ status: 'FAILED' }).in('id', failedTxIds)
-  }
-
-  // Set completed trade ships to RETURNING and create return trips
-  for (const tx of returnTrips) {
-    await supabase.from('ships').update({ status: 'RETURNING' }).eq('id', tx.ship_id)
-  }
-
-  // Handle completed return trips — transfer ship inv to player, set READY
-  const returnTripTxs = transactions.filter(
-    (tx) => completedTxIds.includes(tx.id) && (tx.actions?.action || []).some((a) => a.type === 'return')
-  )
-  for (const tx of returnTripTxs) {
-    // Move ship inventory to player inventory
-    const shipInv = shipInvWrites[tx.ship_id] || {}
-    for (const [itemName, qty] of Object.entries(shipInv)) {
-      if (qty <= 0) continue
-      // Check if player already has this item
-      const { data: existing } = await supabase
-        .from('player_inventories')
-        .select('quantity')
-        .eq('player_id', tx.player_id)
-        .eq('item_name', itemName)
-        .single()
-
-      if (existing) {
-        await supabase
-          .from('player_inventories')
-          .update({ quantity: existing.quantity + qty })
-          .eq('player_id', tx.player_id)
-          .eq('item_name', itemName)
-      } else {
-        await supabase
-          .from('player_inventories')
-          .insert({ player_id: tx.player_id, item_name: itemName, quantity: qty })
-      }
-    }
-    // Clear ship inventory
-    await supabase.from('ship_inventories').delete().eq('ship_id', tx.ship_id)
-    // Set ship to READY
-    await supabase.from('ships').update({ status: 'READY' }).eq('id', tx.ship_id)
-  }
-
-  // Create return trip transactions in batch
-  if (returnTrips.length > 0) {
-    const returnTxRows = await buildReturnTrips(returnTrips, shipMap, playerMap)
-    if (returnTxRows.length > 0) {
-      await supabase.from('transactions').insert(returnTxRows)
-    }
-  }
-
-  // Recover failed ships — set to RETURNING and create return trips
-  for (const txId of failedTxIds) {
-    const tx = transactions.find((t) => t.id === txId)
-    if (!tx) continue
-    await supabase.from('ships').update({ status: 'RETURNING' }).eq('id', tx.ship_id)
-    const returnRows = await buildReturnTrips([tx], shipMap, playerMap)
-    if (returnRows.length > 0) {
-      await supabase.from('transactions').insert(returnRows)
-    }
-  }
-
-  return { processed, failed }
+  return { playerMap, shipMap, priceIndex, shipInvMap }
 }
 
 /**
- * Build return trip transaction rows for a set of completed transactions.
+ * Set status on a list of claimed (EXECUTING) transactions. Errors are logged
+ * and collected; rows left EXECUTING are failed by the next run.
+ */
+async function updateTransactionStatus(ids, status, errors) {
+  if (ids.length === 0) return
+  const { error } = await supabase.from('transactions').update({ status }).in('id', ids).eq('status', 'EXECUTING')
+  if (error) {
+    log.error({ operation: 'updateTransactionStatus', status, ids, err: error }, `Failed to mark transactions ${status}`)
+    errors.push(`Mark ${status}: ${error.message}`)
+  }
+}
+
+/**
+ * Set ships to RETURNING and insert their return-trip transactions.
+ * Ships whose return trip can't be built or inserted are left for the sweep.
+ */
+async function scheduleReturnTrips(transactions, shipMap, playerMap, errors) {
+  const { rows, skipped } = await buildReturnTrips(transactions, shipMap, playerMap)
+
+  if (skipped.length > 0) {
+    log.warn({ operation: 'buildReturnTrips', skipped }, `Could not build ${skipped.length} return trip(s); ships will be reset to READY by the sweep`)
+  }
+  if (rows.length === 0) return
+
+  const shipIds = [...new Set(rows.map((r) => r.ship_id))]
+  const { error: insertError } = await supabase.from('transactions').insert(rows)
+  if (insertError) {
+    log.error({ operation: 'insertReturnTrips', err: insertError, shipIds }, 'Failed to insert return trips; ships will be reset to READY by the sweep')
+    errors.push(`Insert return trips: ${insertError.message}`)
+    return
+  }
+
+  const { error: shipError } = await supabase.from('ships').update({ status: 'RETURNING' }).in('id', shipIds)
+  if (shipError) {
+    // Return trips exist, so ships will still come home; status is cosmetic here
+    log.error({ operation: 'setShipsReturning', err: shipError, shipIds }, 'Failed to set ships RETURNING')
+    errors.push(`Set ships RETURNING: ${shipError.message}`)
+  }
+}
+
+/**
+ * Build return trip transaction rows for a set of transactions.
+ * @returns {Promise<{ rows: object[], skipped: Array<{ transactionId: string, reason: string }> }>}
  */
 async function buildReturnTrips(transactions, shipMap, playerMap) {
+  const skipped = []
+
   // Fetch all city locations in one query
   const cityIds = new Set()
   for (const tx of transactions) {
     cityIds.add(tx.target_city_id)
     const player = playerMap[tx.player_id]
-    if (player) cityIds.add(player.home_port_id)
+    if (player?.home_port_id) cityIds.add(player.home_port_id)
   }
 
-  const { data: cityData } = await supabase
+  const { data: cityData, error } = await supabase
     .from('cities')
     .select('id, location')
     .in('id', [...cityIds])
 
+  if (error) {
+    return { rows: [], skipped: transactions.map((tx) => ({ transactionId: tx.id, reason: `fetch cities: ${error.message}` })) }
+  }
+
   const cityLocationMap = Object.fromEntries((cityData || []).map((c) => [c.id, c.location]))
 
+  // One return trip per ship, even if several of its transactions were processed
+  const seenShips = new Set()
   const rows = []
   for (const tx of transactions) {
+    if (seenShips.has(tx.ship_id)) continue
+
     const ship = shipMap[tx.ship_id]
     const player = playerMap[tx.player_id]
-    if (!ship || !player) continue
+    if (!ship || !player) { skipped.push({ transactionId: tx.id, reason: 'ship or player not found' }); continue }
 
     const target = cityLocationMap[tx.target_city_id]
     const home = cityLocationMap[player.home_port_id]
-    if (!target || !home) continue
+    if (!target || !home) { skipped.push({ transactionId: tx.id, reason: 'city location missing' }); continue }
 
     const distance = Math.sqrt(Math.pow(home.x - target.x, 2) + Math.pow(home.y - target.y, 2))
     const travelDays = Math.max(1, Math.ceil(distance / ship.speed))
 
     // TODO: PLAYTEST OVERRIDE — return trips resolve immediately.
-    // Revert by removing the next line to restore real travel times.
+    // To restore real travel times, use `travelDays` here instead of 0.
     const playtestTravelDays = 0
+    log.debug({ transactionId: tx.id, travelDays, playtestTravelDays }, 'Scheduling return trip')
     const returnDate = new Date()
     returnDate.setDate(returnDate.getDate() + playtestTravelDays)
-    // Use local date to stay consistent with the daily handler's date comparison
-    const returnDateStr = `${returnDate.getFullYear()}-${String(returnDate.getMonth() + 1).padStart(2, '0')}-${String(returnDate.getDate()).padStart(2, '0')}`
 
+    seenShips.add(tx.ship_id)
     rows.push({
       player_id: tx.player_id,
       ship_id: tx.ship_id,
       transaction_type: 'TRANSFER',
       actions: { action: [{ type: 'return' }] },
       target_city_id: player.home_port_id,
-      scheduled_date: returnDateStr,
+      scheduled_date: localDateString(returnDate),
       status: 'PENDING',
     })
   }
 
-  return rows
+  return { rows, skipped }
+}
+
+/**
+ * Reset to READY any ship that is not READY and has no PENDING or EXECUTING
+ * transaction — i.e. nothing will ever bring it home. Cargo stays aboard and
+ * can be unloaded by the player.
+ * @returns {Promise<number>} Number of ships recovered
+ */
+async function sweepStuckShips() {
+  const { data: ships, error } = await supabase
+    .from('ships')
+    .select('id, player_id, status')
+    .neq('status', 'READY')
+
+  if (error) {
+    log.error({ operation: 'sweepStuckShips', err: error }, 'Failed to load ships for stuck-ship sweep')
+    return 0
+  }
+  if (!ships || ships.length === 0) return 0
+
+  const { data: active, error: activeError } = await supabase
+    .from('transactions')
+    .select('ship_id')
+    .in('status', ['PENDING', 'EXECUTING'])
+    .in('ship_id', ships.map((s) => s.id))
+
+  if (activeError) {
+    log.error({ operation: 'sweepStuckShips', err: activeError }, 'Failed to load active transactions for stuck-ship sweep')
+    return 0
+  }
+
+  const activeShips = new Set((active || []).map((t) => t.ship_id))
+  const stuck = ships.filter((s) => !activeShips.has(s.id))
+  if (stuck.length === 0) return 0
+
+  const { error: updateError } = await supabase
+    .from('ships')
+    .update({ status: 'READY' })
+    .in('id', stuck.map((s) => s.id))
+    .neq('status', 'READY')
+
+  if (updateError) {
+    log.error({ operation: 'sweepStuckShips', err: updateError }, 'Failed to reset stuck ships')
+    return 0
+  }
+
+  log.warn({ operation: 'sweepStuckShips', ships: stuck }, `Stuck ship reset: ${stuck.length} ship(s) had no transaction to bring them home and were set READY`)
+  return stuck.length
 }
 
 
 // ============================================================
-// FACTORY PROCESSING — batched
+// FACTORY PROCESSING
 // ============================================================
+//
+// Production is computed in memory against a snapshot, then only the
+// *changes* are written, as deltas via atomic SQL functions. Previously every
+// factory owner's inventory was deleted and re-inserted on every run, which
+// could wipe inventories (docs/playtest-stability-plan.md D2).
 
 async function runFactoryProcessing() {
+  const errors = []
+
   // 1. Fetch all active factories
   const { data: factories, error: factError } = await supabase
     .from('factories')
@@ -598,30 +767,30 @@ async function runFactoryProcessing() {
     .eq('active', true)
 
   if (factError) throw new Error(`Fetch factories: ${factError.message}`)
-  if (!factories || factories.length === 0) return { processed: 0 }
+  if (!factories || factories.length === 0) return { processed: 0, skipped: 0, failed: 0, errors }
 
-  // 2. Fetch all player inventories and gold for factory owners in one query
+  // 2. Fetch inventories and gold for factory owners
   const playerIds = [...new Set(factories.map((f) => f.player_id))]
   const [invRes, playersRes] = await Promise.all([
     supabase.from('player_inventories').select('player_id, item_name, quantity').in('player_id', playerIds),
     supabase.from('players').select('id, gold').in('id', playerIds),
   ])
 
-  const allInv = invRes.data
-  const allPlayers = playersRes.data
+  if (invRes.error) throw new Error(`Fetch player_inventories: ${invRes.error.message}`)
+  if (playersRes.error) throw new Error(`Fetch players: ${playersRes.error.message}`)
 
-  // Index: playerId -> { itemName: quantity }
+  // Snapshot (for diffing) and working copy: playerId -> { itemName: quantity }
+  const invBefore = {}
+  for (const row of (invRes.data || [])) {
+    if (!invBefore[row.player_id]) invBefore[row.player_id] = {}
+    invBefore[row.player_id][row.item_name] = row.quantity
+  }
   const invMap = {}
-  for (const row of (allInv || [])) {
-    if (!invMap[row.player_id]) invMap[row.player_id] = {}
-    invMap[row.player_id][row.item_name] = row.quantity
-  }
+  for (const [playerId, inv] of Object.entries(invBefore)) invMap[playerId] = { ...inv }
 
-  // Index: playerId -> current gold (mutable during processing)
-  const goldMap = {}
-  for (const p of (allPlayers || [])) {
-    goldMap[p.id] = p.gold
-  }
+  const goldBefore = {}
+  for (const p of (playersRes.data || [])) goldBefore[p.id] = Number(p.gold)
+  const goldMap = { ...goldBefore }
 
   // 3. Process factories in memory
   let processed = 0
@@ -632,148 +801,63 @@ async function runFactoryProcessing() {
 
   for (const factory of factories) {
     try {
-      // Validate factory data structure (normalize stringified JSON if needed)
       const output = normalizeJsonb(factory.output_production)
       if (!output || !output.item || typeof output.quantity !== 'number') {
-        log.warn({
-          operation: 'runFactoryProcessing',
-          factoryId: factory.id,
-          playerId: factory.player_id,
-          outputProduction: factory.output_production,
-        }, `Skipping malformed factory: invalid output_production`)
+        log.warn({ operation: 'runFactoryProcessing', factoryId: factory.id, playerId: factory.player_id, outputProduction: factory.output_production }, 'Skipping malformed factory: invalid output_production')
         failed++
         continue
       }
 
-      const rawInputReqs = normalizeJsonb(factory.input_requirements) || {}
-      const inv = invMap[factory.player_id] || {}
-
-      // Normalize input_requirements to an array of { item, quantity } objects.
-      // Supports:
-      //   - Array of objects: [{ item: "Grain", quantity: 10 }, ...]
-      //   - Single object:    { item: "Grain", quantity: 10 }
-      //   - Legacy map:       { "Grain": 10, "Iron": 5 }
-      let inputList
-      if (Array.isArray(rawInputReqs)) {
-        inputList = rawInputReqs
-      } else if (rawInputReqs.item && rawInputReqs.quantity !== undefined) {
-        // Single {item, quantity} object
-        inputList = [rawInputReqs]
-      } else {
-        // Legacy map format: { "Grain": 10, "Iron": 5 }
-        inputList = Object.entries(rawInputReqs).map(([item, quantity]) => ({ item, quantity }))
-      }
-
-      // Check all inputs are satisfied (Gold checked against player gold, others against inventory)
+      const inputList = normalizeInputRequirements(normalizeJsonb(factory.input_requirements))
+      const inv = invMap[factory.player_id] || (invMap[factory.player_id] = {})
       const playerGold = goldMap[factory.player_id] || 0
-      let canProduce = true
-      let missingItem = null
-      let missingHave = 0
-      let missingNeed = 0
-      for (const req of inputList) {
-        if (req.item === 'Gold') {
-          if (playerGold < req.quantity) {
-            canProduce = false
-            missingItem = 'Gold'
-            missingHave = playerGold
-            missingNeed = req.quantity
-            break
-          }
-        } else {
-          const available = inv[req.item] || 0
-          if (available < req.quantity) {
-            canProduce = false
-            missingItem = req.item
-            missingHave = available
-            missingNeed = req.quantity
-            break
-          }
-        }
-      }
 
-      if (!canProduce) {
-        log.debug({
-          operation: 'runFactoryProcessing',
-          factoryId: factory.id,
-          playerId: factory.player_id,
-          missingItem,
-          have: missingHave,
-          need: missingNeed,
-        }, `Factory skipped: insufficient input "${missingItem}" (have ${missingHave}, need ${missingNeed})`)
+      // Check all inputs are satisfied (Gold against player gold, others against inventory)
+      const missing = inputList.find((req) =>
+        req.item === 'Gold' ? playerGold < req.quantity : (inv[req.item] || 0) < req.quantity
+      )
+      if (missing) {
+        const have = missing.item === 'Gold' ? playerGold : (inv[missing.item] || 0)
+        log.debug({ operation: 'runFactoryProcessing', factoryId: factory.id, playerId: factory.player_id, missingItem: missing.item, have, need: missing.quantity }, `Factory skipped: insufficient input "${missing.item}"`)
         skipped++
         continue
       }
 
-      // Consume inputs (Gold subtracted from player gold, others from inventory)
+      // Consume inputs
       for (const req of inputList) {
-        if (req.item === 'Gold') {
-          goldMap[factory.player_id] = (goldMap[factory.player_id] || 0) - req.quantity
-        } else {
-          inv[req.item] = (inv[req.item] || 0) - req.quantity
-        }
+        if (req.item === 'Gold') goldMap[factory.player_id] = (goldMap[factory.player_id] || 0) - req.quantity
+        else inv[req.item] = (inv[req.item] || 0) - req.quantity
       }
 
-      // Produce output (Gold added to player gold, others to inventory)
-      if (output.item === 'Gold') {
-        goldMap[factory.player_id] = (goldMap[factory.player_id] || 0) + output.quantity
-      } else {
-        inv[output.item] = (inv[output.item] || 0) + output.quantity
-      }
+      // Produce output
+      if (output.item === 'Gold') goldMap[factory.player_id] = (goldMap[factory.player_id] || 0) + output.quantity
+      else inv[output.item] = (inv[output.item] || 0) + output.quantity
 
-      // Update the map so subsequent factories for same player see the change
-      invMap[factory.player_id] = inv
       processed++
-
-      log.debug({
-        operation: 'runFactoryProcessing',
-        factoryId: factory.id,
-        playerId: factory.player_id,
-        outputItem: output.item,
-        outputQuantity: output.quantity,
-      }, `Factory produced ${output.quantity}x ${output.item}`)
+      log.debug({ operation: 'runFactoryProcessing', factoryId: factory.id, playerId: factory.player_id, outputItem: output.item, outputQuantity: output.quantity }, `Factory produced ${output.quantity}x ${output.item}`)
     } catch (err) {
-      log.error({
-        operation: 'runFactoryProcessing',
-        factoryId: factory.id,
-        playerId: factory.player_id,
-        err,
-      }, `Factory processing error: ${err.message}`)
+      log.error({ operation: 'runFactoryProcessing', factoryId: factory.id, playerId: factory.player_id, err }, `Factory processing error: ${err.message}`)
       failed++
     }
   }
 
-  log.info({
-    operation: 'runFactoryProcessing',
-    processed,
-    skipped,
-    failed,
-    total: factories.length,
-  }, `Factory processing complete: ${processed} produced, ${skipped} skipped (insufficient inputs), ${failed} failed`)
-
-  // 4. Write updated inventories back to database
+  // 4. Write only what changed, as deltas
   for (const playerId of playerIds) {
-    const inv = invMap[playerId] || {}
+    try {
+      const itemDeltas = diffQuantities(invBefore[playerId], invMap[playerId])
+      for (const [itemName, delta] of Object.entries(itemDeltas)) {
+        await adjustPlayerItem(playerId, itemName, delta)
+      }
 
-    // Delete all current rows and re-insert
-    await supabase.from('player_inventories').delete().eq('player_id', playerId)
-
-    const rows = Object.entries(inv)
-      .filter(([, qty]) => qty > 0)
-      .map(([itemName, quantity]) => ({ player_id: playerId, item_name: itemName, quantity }))
-
-    if (rows.length > 0) {
-      await supabase.from('player_inventories').insert(rows)
+      const goldDelta = (goldMap[playerId] ?? 0) - (goldBefore[playerId] ?? 0)
+      if (goldDelta !== 0) await adjustPlayerGold(playerId, goldDelta)
+    } catch (err) {
+      log.error({ operation: 'writeFactoryResults', playerId, err }, `Failed writing factory results: ${err.message}`)
+      errors.push(`Player ${playerId}: ${err.message}`)
     }
   }
 
-  // 5. Write updated gold balances back to database
-  for (const playerId of playerIds) {
-    const originalGold = (allPlayers || []).find((p) => p.id === playerId)?.gold
-    const newGold = goldMap[playerId]
-    if (newGold !== undefined && newGold !== originalGold) {
-      await supabase.from('players').update({ gold: newGold }).eq('id', playerId)
-    }
-  }
+  log.info({ operation: 'runFactoryProcessing', processed, skipped, failed, writeErrors: errors.length, total: factories.length }, `Factory processing complete: ${processed} produced, ${skipped} skipped (insufficient inputs), ${failed} failed`)
 
-  return { processed, skipped, failed }
+  return { processed, skipped, failed, errors }
 }

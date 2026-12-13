@@ -28,21 +28,63 @@ function logMissingEnvVars(vars) {
   process.exit(1);
 }
 
+/** Max time to wait for an in-flight game job before exiting anyway. */
+const JOB_DRAIN_TIMEOUT_MS = 30000;
+
+/**
+ * Wait for in-flight game jobs (see lib/jobLock.js) to finish, up to a timeout.
+ * Exiting mid-job leaves partially written game state.
+ * @param {number} timeoutMs
+ * @returns {Promise<boolean>} true if jobs drained, false on timeout
+ */
+async function drainJobs(timeoutMs) {
+  const { whenIdle, getState } = require('./jobLock');
+  const state = getState();
+  if (!state.running && state.pending === 0) return true;
+
+  lifecycleLogger.info(state, 'Waiting for in-flight game jobs to finish before shutdown');
+  let timer;
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const drained = await Promise.race([whenIdle().then(() => true), timedOut]);
+  clearTimeout(timer);
+
+  if (drained) {
+    lifecycleLogger.info('In-flight game jobs finished');
+  } else {
+    lifecycleLogger.error({ ...getState(), timeoutMs }, 'Timed out waiting for game jobs; exiting mid-job');
+  }
+  return drained;
+}
+
 /**
  * Registers SIGTERM and SIGINT handlers for graceful shutdown.
- * On signal: logs signal name at "info", flushes logger with 5-second timeout,
- * exits 0 on successful flush, exits 1 on timeout.
+ * On signal: stops the cron scheduler, waits (up to 30s) for any running game
+ * job to finish, then flushes the logger with a 5-second timeout and exits
+ * 0 on successful flush, 1 on timeout.
  * @param {import('pino').Logger} logger - The root pino logger instance to flush
  */
 function setupGracefulShutdown(logger) {
-  const handleSignal = (signal) => {
+  let shuttingDown = false;
+
+  const handleSignal = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     lifecycleLogger.info({ signal }, `Received ${signal}, shutting down gracefully`);
 
-    // Stop cron scheduler
+    // Stop cron scheduler so no new jobs start
     try {
       const { stopAll } = require('./scheduler');
       stopAll();
     } catch { /* scheduler may not be loaded */ }
+
+    // Let any running job finish its writes
+    try {
+      await drainJobs(JOB_DRAIN_TIMEOUT_MS);
+    } catch (err) {
+      lifecycleLogger.error({ err }, 'Error while waiting for game jobs');
+    }
 
     const timeout = setTimeout(() => {
       process.exit(1);
@@ -70,4 +112,5 @@ module.exports = {
   logStartup,
   logMissingEnvVars,
   setupGracefulShutdown,
+  drainJobs,
 };

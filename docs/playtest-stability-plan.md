@@ -2,13 +2,37 @@
 
 **Goal:** get Dock Market into a stable state for a playtest with trusted testers. This plan only fixes what can corrupt game state, lock a player out, crash something, or let a player cheat **right now**. Gameplay and feature changes are excluded and belong in the forward plan (see [Out of scope](#out-of-scope--forward-plan)).
 
-**Basis:** every item below was checked against the code in Dec 2026. The source is [known-issues.md](known-issues.md), plus a review of the game loop and the Supabase security policies.
+**Basis:** every item below was checked against the code in Dec 2026. Line references point at the code as of commit `65b1310`, before the fixes. The source is [known-issues.md](known-issues.md), plus a review of the game loop and the Supabase security policies.
 
 **Environment assumptions:**
 - **Railway:** one backend instance, running both the API and the in-process cron. There is no external trigger; the admin panel button is the only manual one.
 - **Supabase:** hosted, with "Confirm email" **on**. It holds the game state, auth and RLS.
 - **Vercel:** hosts the frontend.
 - **Testers:** trusted. **Player state can be wiped** before the playtest, so no data-repair step is needed.
+
+## Status
+
+> **As of 2026-12-12:** all P0 fixes are written and tested but **not yet committed or deployed**, and migrations 015–018 are **not yet applied**. The project's PostgREST upgrade was started and is in progress. Step-by-step resume instructions are in [../to-resume.md](../to-resume.md).
+
+| Item | Code | Needs from you |
+|------|------|----------------|
+| S1 + S3 | Migration `…015_lock_player_write_rls.sql` | Apply migration |
+| D5 | Migration `…016_signup_username_collision.sql` | Apply migration |
+| D2, D3 | Migration `…017_atomic_adjust_functions.sql` + rewritten `routes/admin/daily-update.js` | Apply migration **before** deploying the backend |
+| D1 | `lib/jobLock.js`, used by `lib/scheduler.js` and all daily-update endpoints; migration `…018_stagger_cron_schedules.sql` | Apply migration, then reload schedules |
+| D4 | `sweepStuckShips` in `routes/admin/daily-update.js` | Deploy |
+| C1 | `drainJobs` in `lib/lifecycle.js` | Deploy; set Railway draining time (see the fix list) |
+| S2 | Done along with D3 (`validateAction`, `utils/game-helpers.js`) | — |
+| PGRST303 | Retry guard in `lib/supabase.js` for "JWT issued at future", which failed scheduled runs for about 2 weeks (PostgREST v14.5 stale-clock bug) | Upgrade started; confirm PostgREST ≥ 14.18 under Settings → Infrastructure |
+| CLI config | `supabase/config.toml`: `[inbucket]` renamed to `[local_smtp]` (required by Supabase CLI 3.x) | — |
+
+All P0 items are implemented, and S2 and S3 came along with them. The new behaviour is covered by tests in `routes/admin/daily-update.test.js`, `lib/jobLock.test.js`, `lib/supabase.test.js` and `utils/game-helpers.test.js` (109 backend tests total). P1 items D6, D7, D8, C2 and C3 are still open.
+
+**Where the implementation differs from the fix descriptions below:**
+- **D1:** a run that starts while another is in progress **waits** (FIFO queue); it is never skipped. The schedule stagger ships as migration 018 rather than a manual data edit.
+- **D2/D3:** gold and inventory are written through three delta functions (`adjust_player_gold`, `adjust_player_item`, `adjust_ship_item`, migration 017) instead of upserts or conditional updates.
+- **D3, step 4:** rows left in `EXECUTING` aren't just logged on boot. Each transaction run marks them `FAILED` (never retried, since effects may be partly applied) and logs them at error level, and the stuck-ship sweep then frees their ships.
+- **D4:** a failed *return* trip no longer schedules another return trip (that could loop forever). The sweep sets the ship `READY` with its cargo still aboard.
 
 ## Summary
 
@@ -166,20 +190,13 @@ All writes already go through the backend with the service-role key. The fronten
 
 ---
 
-## Suggested order of work
+## Order of work
 
-1. **Today, no deploy needed:** stagger the cron schedules in `configurations` (D1, step 1).
-2. **Migration batch** (one `db push`): S1 + S3 policy lockdown, D5 username fix, and the `transfer_item` function for D6.
-3. **Backend batch:**
-   - Job lock and graceful-shutdown wait (D1, C1).
-   - Factory write rewrite (D2).
-   - Claim-based transaction processing with checked writes and per-ship returns (D3).
-   - Stuck-ship sweep (D4).
-   - Action validation (S2).
-   - Conditional ship dispatch (D7) and onboarding claim (D8).
-   - `transfer_item` RPC in the inventory route (D6).
-4. **Frontend batch:** root `errorElement` (C2), the no-player-row screen (C3), and in-flight guards on the inventory transfer UI (D6).
-5. **Reset player state** (players, ships, inventories, factories, transactions), then smoke test.
+1. ~~**P0 code and migrations**~~: done (S1–S3, D1–D5, C1, plus the PGRST303 guard). Not yet applied or deployed; see [to-resume.md](../to-resume.md).
+2. **Apply, deploy and verify P0**: confirm the PostgREST upgrade, apply migrations 015–018, set the Railway draining time, commit and deploy, then run the P0 checks below.
+3. **P1 backend batch**: conditional ship dispatch (D7), onboarding claim (D8), and a `transfer_item` SQL function plus its use in the inventory route (D6, needs migration 019).
+4. **P1 frontend batch**: root `errorElement` (C2), the no-player-row screen (C3), and in-flight guards on the inventory transfer UI (D6).
+5. **Reset player state** (players, ships, inventories, factories, transactions), then run the full checklist below.
 
 ## Verification before opening the playtest
 
@@ -188,17 +205,22 @@ All writes already go through the backend with the service-role key. The fronten
 - [ ] **Onboarding:** double-click submit produces exactly one ship and one factory.
 - [ ] **Trade loop:** send a ship with buys and sells. After a transactions run it returns; after the next run it's `READY` and the cargo is in personal inventory exactly once.
 - [ ] **Double submit:** two simultaneous trade POSTs for one ship give one 201 and one 400. Two simultaneous transfers of the full stack give one success.
-- [ ] **Concurrency:** trigger the admin "run all" while a cron job runs. The second waits or is skipped (check the logs), and gold and inventory totals add up.
+- [ ] **Concurrency:** trigger the admin "run all" while a cron job runs. The second waits (the log shows `queued behind`), and gold and inventory totals add up.
 - [ ] **Shutdown:** redeploy while a manual run is in progress. The logs show shutdown waiting for the job and no transaction left in `EXECUTING`.
 - [ ] **Stuck ships:** manually set a ship to `RETURNING` with no transaction. The next run resets it to `READY`.
 - [ ] **Error boundary:** a thrown render error shows the friendly error page.
-- [ ] **Tests:** `cd backend && npx vitest run` and `cd frontend && npm test` stay green. Add tests for the job lock, the action validation and the factory write diff.
+- [ ] **Tests:** `cd backend && npx vitest run` (109) and `cd frontend && npm test` (180) stay green.
+- [ ] **Scheduled runs:** after a few hours, the Railway logs show `Cron complete` for each job, no `PGRST303` retry warnings, and no `left EXECUTING` errors.
 
 ## Playtest runbook notes
 
 - **Stuck ship:** `PUT /api/admin/ships/:id` with `{ "status": "READY" }` from the admin panel.
 - **Don't deploy** within about 2 minutes of a scheduled run. Times are server time; Railway runs in UTC.
-- **Watch for** `Transaction failed`, `Factory processing error`, `stuck ship reset` and write-error log lines in Railway logs after each run.
+- **Watch for** these lines in the Railway logs after each run:
+  - `Transaction failed`, `Failed applying transaction effects`, `Factory processing error` and `Failed writing factory results`: a player may need a manual fix.
+  - `Stuck ship reset`: a ship was freed automatically; its cargo is still aboard.
+  - `left EXECUTING by an interrupted run`: a run was killed mid-way; check those players.
+  - `PGRST303 … retrying`: the PostgREST clock bug is back; check the project's PostgREST version.
 
 ---
 
@@ -206,19 +228,19 @@ All writes already go through the backend with the service-role key. The fronten
 
 These stay in [known-issues.md](known-issues.md) for the organization and refactor phase:
 
-- **Scale:** bulk reads are capped at Supabase's 1,000-row limit. `player_inventories` in factory processing reaches it at about 55 players holding every item. That's safe at playtest scale, but it needs pagination before a larger launch, because truncated reads feed absolute writes.
+- **Scale:** bulk reads are capped at Supabase's 1,000-row limit. `player_inventories` in factory processing reaches it at about 55 players holding every item. That's safe at playtest scale. Since writes are now deltas, a truncated read can no longer destroy data, but affected players would silently skip production. Add pagination before a larger launch.
 - **Structure:** `daily-update.js` mixes HTTP and game logic; the duplicated validators and constants, the two sets of hooks, the large files, and the raw `fetch` calls.
 - **Admin:** ship delete compares against lowercase `"completed"`/`"cancelled"` while statuses are uppercase, so any ship with transaction history can't be deleted (`routes/admin/ships.js:177`).
 - **Random events:** if an inactive `(city_id, tag_id)` row exists, the batch insert hits `UNIQUE(city_id, tag_id)` and fails silently. Events just don't appear that run.
 - **Stack modal UX:** it doesn't check free space up front; the backend rejects with a clear error.
-- **Hygiene:** `supabase/.temp/` is tracked in git (project ref and org id only, no secrets); Deno settings left in `.vscode`; trigger functions have no `search_path` (Supabase linter warning, low risk); the local `config.toml` has email confirmations off.
+- **Hygiene:** `supabase/.temp/` is tracked in git (project ref and org id only, no secrets), and the CLI rewrites it on every run, so it shows up as modified; Deno settings left in `.vscode`; trigger functions have no `search_path` (Supabase linter warning, low risk); the local `config.toml` has email confirmations off.
 - **Assets:** the 30 MB map PNG slows the first Market load, especially on mobile. It's worth compressing early, but it doesn't destabilize anything.
 - **Dates:** mixed local and UTC date handling is consistent on Railway, which runs in UTC. It only matters if the server timezone changes.
 
 ## Out of scope (forward plan)
 
 These are gameplay or feature decisions, not stability fixes:
-- **Playtest travel override:** travel days forced to 0 (`transactions.js:330-333`, `daily-update.js:566-570`).
+- **Playtest travel override:** travel days forced to 0 (`transactions.js:330-333`, `buildReturnTrips` in `daily-update.js`).
 - **Cron cadence vs. design:** hourly and 6-hourly runs instead of one daily run. Note that the market runs every 6 h, so random events, which have a 25% chance per city per run and last 3–7 days, happen about 4× as often as the original daily design intended.
 - **Economy:** starting balance, factory input randomization, and whether a player can go broke with no income.
 - **Transaction rules:** caps on actions per transaction, and validating sell items against the target city's price sheet at submission time. Today an unsellable item fails the whole trip on arrival, although the ship still returns.

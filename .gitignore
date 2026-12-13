@@ -25,3 +25,9 @@ Thumbs.db
 
 # Kiro
 .kiro/
+
+# Supabase temporary
+supabase/.temp
+
+# Internal Specs
+CLAUDE.md

@@ -33,7 +33,7 @@ frontend/src/
   contexts/AuthContext   Supabase auth session
   lib/                   api.js (backend calls), supabase.js (client), formatters, coordinateScaler
 supabase/
-  migrations/            Schema, in order (0001–0014). Add new ones; don't edit applied ones.
+  migrations/            Schema, in order (0001–0018). Add new ones; don't edit applied ones.
   seed.sql               Initial game data
 docs/                    Architecture and implementation notes (start here for depth)
 ```
@@ -55,7 +55,7 @@ npx supabase migration new <name>
 npx supabase db push
 ```
 
-Baseline as of Dec 2026: 71 backend and 180 frontend tests, all passing. Env vars are listed in `backend/.env.example` and `frontend/.env.example`.
+Baseline as of Dec 2026: 109 backend and 180 frontend tests, all passing. Env vars are listed in `backend/.env.example` and `frontend/.env.example`.
 
 ## Conventions
 
@@ -63,6 +63,8 @@ Baseline as of Dec 2026: 71 backend and 180 frontend tests, all passing. Env var
 - **Admin routes**: protect them with `[authMiddleware, adminMiddleware]`. Validate input with `utils/admin-validators.js` and write audit rows with `utils/audit.js` (`buildAuditRecord`) to `admin_audit_log`.
 - **Frontend → backend**: use `apiCall` from `lib/api.js`. A few older components still call `fetch` directly; don't copy that pattern.
 - **Pages and navigation**: follow the rules in [docs/frontend-navigation.md](docs/frontend-navigation.md). Pages inside `Layout` must not render their own header or nav.
+- **Game jobs**: anything that runs `runMarketUpdate`/`runTransactionProcessing`/`runFactoryProcessing` must go through `runExclusive` in `lib/jobLock.js`. Change gold and inventory with the `adjust_*` SQL functions (deltas), never by writing absolute values or deleting and re-inserting rows. See [docs/daily-handler.md](docs/daily-handler.md).
+- **Client write access**: the browser can only *read* game tables. All writes go through the backend with the service role (migrations 005 and 015). Don't add client write policies.
 - **Auth**: the backend verifies JWTs with `getClaims()`. [docs/auth-architecture.md](docs/auth-architecture.md) explains when to use the service-role client and when to use the per-request client.
 
 ## Gotchas
@@ -70,14 +72,17 @@ Baseline as of Dec 2026: 71 backend and 180 frontend tests, all passing. Env var
 - **Column names** differ from older specs. Use `ships.cargo_capacity` (not `cargo_space`), `factories.factory_type` (not `type`) and the table `admin_audit_log` (not `audit_logs`). [docs/admin-panel-implementation-notes.md](docs/admin-panel-implementation-notes.md) has the details.
 - **Filtering on a joined table** in Supabase needs `!inner`, for example `select('*, city_tags!inner(*)')`. Without it, PostgREST quietly ignores the filter.
 - **Dates**: `scheduled_date` strings are built from the server's *local* date (`YYYY-MM-DD`) in both `transactions.js` and `daily-update.js`, but `expires_at` uses UTC. Use the same local format when you compare scheduled dates.
-- **Inventory writes** in the daily update delete rows and then re-insert them, without a database transaction.
+- **"JWT issued at future" (PGRST303)**: older hosted PostgREST (< 14.18) rejects valid requests at random with this error. `lib/supabase.js` retries them (1 s, 2 s, 3 s), which is safe because rejected requests never run. The real fix is upgrading the project's PostgREST. Keep the guard until that's confirmed.
+- **Player inventory transfers** (`routes/inventory.js`) still read and then write absolute quantities. Two simultaneous transfers can duplicate items (plan item D6, P1).
 
 ## Current playtest state (intentional, do not "fix" without asking)
 
-- **Travel time is forced to 0 days**: see `backend/routes/transactions.js:330-333` and `backend/routes/admin/daily-update.js:566-570` (marked `TODO: PLAYTEST OVERRIDE`). Trades and return trips resolve on the next processing run.
-- **Cron cadence** comes from `configurations.cron_*` rows, seeded by migration 014: transactions every hour, market and factories every 6 hours. The original design called for one daily run.
+- **Travel time is forced to 0 days**: see `backend/routes/transactions.js:330-333` and `buildReturnTrips` in `backend/routes/admin/daily-update.js` (both marked `TODO: PLAYTEST OVERRIDE`). Trades and return trips resolve on the next processing run.
+- **Cron cadence** comes from `configurations.cron_*` rows (migrations 014 and 018): transactions every hour at :00, market every 6 hours at :20, factories every 6 hours at :40. The original design called for one daily run.
 
 ## Further reading
+
+- **[to-resume.md](to-resume.md): start here when resuming.** Work paused mid-rollout of the P0 fixes (uncommitted, migrations not applied).
 
 - [docs/daily-handler.md](docs/daily-handler.md): the market algorithm, transaction lifecycle, factories and scheduling
 - [docs/auth-architecture.md](docs/auth-architecture.md): JWT verification and the two Supabase clients

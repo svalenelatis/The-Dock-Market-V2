@@ -1,6 +1,7 @@
 const cron = require('node-cron')
 const supabase = require('./supabase')
 const { createChildLogger } = require('./logger')
+const { runExclusive } = require('./jobLock')
 
 const log = createChildLogger('scheduler')
 
@@ -81,7 +82,8 @@ async function loadSchedules() {
         const startTime = Date.now()
         log.info({ job: jobName }, `Cron firing: ${jobName}`)
         try {
-          const result = await runner()
+          // Serialized with every other job (cron or manual) — see lib/jobLock.js
+          const result = await runExclusive(`cron:${jobName}`, runner)
           const elapsed = Date.now() - startTime
           log.info({ job: jobName, elapsed_ms: elapsed, result }, `Cron complete: ${jobName}`)
         } catch (err) {
