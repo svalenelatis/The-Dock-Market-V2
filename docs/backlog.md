@@ -49,8 +49,3 @@ Work that isn't scheduled. Remove items when they are done.
 - Some database trigger functions set no `search_path`, which Supabase reports as a low-risk warning.
 - `supabase/config.toml` was written by an older CLI. If a command rejects a setting, compare it with a newly generated config.
 - The local Supabase config has email confirmation off, unlike the hosted project.
-
-## Data
-
-- Eastern Tribes and Domain of the Merae have the same location in `seed.sql`.
-- The "Storm-Wrecked" tag is in `archive/dataObjects.json` but not in `seed.sql`.

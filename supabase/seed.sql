@@ -47,20 +47,20 @@ INSERT INTO city_tags (name, description, effects, can_be_permanent, can_be_even
 -- Insert cities (triggers will auto-generate price_sheets rows)
 -- Bigger cities hold more of everything, so trades move their prices less.
 INSERT INTO cities (name, size, volatility, location) VALUES
-('Katu', 2, 0.2, '{"x": 0, "y": 0}'),
-('Blue Harbor', 1.5, 0.2, '{"x": 1, "y": 0}'),
-('The Frem', 1, 0.1, '{"x": -3, "y": 2}'),
-('Capricorn', 1.5, 0.1, '{"x": 1, "y": 1}'),
-('Fae''lu', 0.75, 0.2, '{"x": 3, "y": 3}'),
-('Greenlands', 1.5, 0.1, '{"x": 2, "y": -4}'),
-('Southern Islands', 1, 0.2, '{"x": 0, "y": -5}'),
+('Katu', 2, 0.2, '{"x": 1, "y": 0}'),
+('Blue Harbor', 1.5, 0.2, '{"x": 0, "y": 0}'),
+('The Frem', 1, 0.1, '{"x": -1.75, "y": 2}'),
+('Capricorn', 1.5, 0.1, '{"x": 1.5, "y": 1.25}'),
+('Fae''lu', 0.75, 0.2, '{"x": 1, "y": 2}'),
+('Greenlands', 1.5, 0.1, '{"x": 0.8, "y": -3.5}'),
+('Southern Islands', 1, 0.2, '{"x": 2.5, "y": -2.5}'),
 ('Metal Isles', 1, 0.2, '{"x": -3, "y": 0}'),
-('Magma Noir', 0.25, 0.1, '{"x": -1, "y": -2}'),
-('Blazefin Isles', 1.5, 0.1, '{"x": -5, "y": -5}'),
-('Northern Islands', 0.5, 0.1, '{"x": 0, "y": 5}'),
-('Temikor', 1, 0.1, '{"x": -2, "y": 3}'),
-('Eastern Tribes', 0.75, 0.2, '{"x": 5, "y": 1}'),
-('Domain of the Merae', 1, 0.2, '{"x": 5, "y": 1}');
+('Magma Noir', 0.25, 0.1, '{"x": -1.1, "y": -2.2}'),
+('Blazefin Isles', 1.5, 0.1, '{"x": -4, "y": -4}'),
+('Northern Islands', 0.5, 0.1, '{"x": 1, "y": 4}'),
+('Temikor', 1, 0.1, '{"x": -1, "y": 3}'),
+('Eastern Tribes', 0.75, 0.2, '{"x": 3, "y": 1}'),
+('Domain of the Merae', 1, 0.2, '{"x": -4, "y": 3}');
 
 -- Every city buys Zerikanium, but only this one sells it.
 UPDATE items SET only_sold_in = (SELECT id FROM cities WHERE name = 'Blazefin Isles') WHERE name = 'Zerikanium';
@@ -93,7 +93,8 @@ INSERT INTO city_tags (name, description, effects, can_be_permanent, can_be_even
 ('Shipwreck', 'A ship sank in the nearby ocean, and the locals are diving to collect the valuables.', '{"supply": {"goods": {}, "tags": {"Luxury Goods": 0.5}}, "demand": {"goods": {"Tools": 0.4}, "tags": {}}}', false, true),
 ('Embezzlement Bust', 'An important member of the local government was caught embezzling funds, and now they find themself with a surplus to invest.', '{"supply": {"goods": {"Iron": 0.6, "Tools": 0.5, "Livestock": 0.4}, "tags": {}}, "demand": {"goods": {"Zerikanium": 0.6}, "tags": {}}}', false, true),
 ('Rescued Siren', 'A Siren that was previously being abused for tears has been rescued, massively lowering the supply of Siren Tears.', '{"supply": {"goods": {"Gemstones": -0.8}, "tags": {}}, "demand": {"goods": {}, "tags": {}}}', false, true),
-('Refugee Influx', 'An influx of refugees has brought many more hands that are ready to work and mouths that need to be fed.', '{"supply": {"goods": {}, "tags": {"Manufactured Goods": 0.4}}, "demand": {"goods": {"Tools": 0.5}, "tags": {"Food": 0.7}}}', false, true);
+('Refugee Influx', 'An influx of refugees has brought many more hands that are ready to work and mouths that need to be fed.', '{"supply": {"goods": {}, "tags": {"Manufactured Goods": 0.4}}, "demand": {"goods": {"Tools": 0.5}, "tags": {"Food": 0.7}}}', false, true),
+('Storm-Wrecked', 'This island was recently hit by a storm, and is rebuilding.', '{"supply": {"goods": {}, "tags": {}}, "demand": {"goods": {"Tools": 0.3}, "tags": {"Raw Materials": 0.3, "Manufactured Goods": 0.3}}}', false, true);
 
 -- ============================================================
 -- ENSURE price_sheets TABLE IS FULLY POPULATED

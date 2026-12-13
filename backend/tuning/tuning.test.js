@@ -11,7 +11,7 @@ beforeAll(async () => { world = await loadWorld() }, 60000)
 
 describe('seed.sql', () => {
   it('has tags that are valid and only affect items and categories that exist', () => {
-    expect([world.cities.length, world.items.length, world.events.length]).toEqual([14, 18, 27])
+    expect([world.cities.length, world.items.length, world.events.length]).toEqual([14, 18, 28])
     const items = world.items.map((i) => i.name)
     const categories = world.items.flatMap((i) => i.tags)
     for (const effects of [...world.events.map((e) => e.effects), ...world.cities.flatMap((c) => c.effects)]) {

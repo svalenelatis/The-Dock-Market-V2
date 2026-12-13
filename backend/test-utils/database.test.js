@@ -420,7 +420,7 @@ describe('migration 022', () => {
   it('leaves an existing game with the same tags and city sizes as seed.sql', async () => {
     const seed = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../supabase/seed.sql'), 'utf8')
     const read = async (database) => ({
-      tags: (await database.query("SELECT name, effects FROM city_tags WHERE name <> 'Guarded Mines' ORDER BY name")).rows, // that one is from migration 023
+      tags: (await database.query("SELECT name, effects FROM city_tags WHERE name NOT IN ('Guarded Mines', 'Storm-Wrecked') ORDER BY name")).rows, // from migrations 023 and 024
       cities: (await database.query('SELECT name, size::float AS size FROM cities ORDER BY name')).rows,
     })
     const { db: fresh } = await createTestDatabase()
@@ -471,6 +471,28 @@ describe('migration 023', () => {
     await old.exec("INSERT INTO items (name, base_price) VALUES ('Zerikanium', 100)")
     await migrate()
     expect(await read(old)).toEqual([{ base: 100, price: 100, seller: null, tag: null }])
-    expect((await old.query('SELECT name FROM city_tags')).rows).toEqual([])
+    expect((await old.query("SELECT name FROM city_tags WHERE name = 'Guarded Mines'")).rows).toEqual([])
+  }, 60000)
+})
+
+describe('migration 024', () => {
+  const read = async (database) => (await database.query(
+    "SELECT name, description, effects, can_be_permanent, can_be_event FROM city_tags WHERE name = 'Storm-Wrecked'")).rows
+
+  it('gives an existing game the Storm-Wrecked tag from seed.sql', async () => {
+    const { db: fresh } = await createTestDatabase()
+    await fresh.exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../supabase/seed.sql'), 'utf8'))
+    const expected = await read(fresh)
+    expect(expected).toHaveLength(1)
+
+    const { db: old, migrate } = await createTestDatabase({ before: '000024' })
+    await old.exec(SEED)
+    await migrate()
+    expect(await read(old)).toEqual(expected)
+  }, 60000)
+
+  it('changes nothing in a database without cities', async () => {
+    const { db: empty } = await createTestDatabase()
+    expect(await read(empty)).toEqual([])
   }, 60000)
 })
