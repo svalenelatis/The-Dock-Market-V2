@@ -1,35 +1,21 @@
-import { useFactories } from '../hooks/useFactories'
+import { useFactories } from '../hooks/useGameData'
+import Loaded from '../components/Loaded'
 
 /**
  * Factories page — displays the current player's factories with
  * operating costs, production output, and a notification panel placeholder.
  */
 export default function Factories() {
-  const { data: factories, loading, error } = useFactories()
+  const factories = useFactories()
+  return <Loaded queries={[factories]}>{() => <FactoryList factories={factories.data} />}</Loaded>
+}
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded">
-          Error loading factories: {error}
-        </div>
-      </div>
-    )
-  }
-
+function FactoryList({ factories }) {
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
       <h1 className="text-2xl font-bold text-gray-800 mb-6">Your Factories</h1>
 
-      {!factories || factories.length === 0 ? (
+      {factories.length === 0 ? (
         <div className="bg-white rounded-lg shadow p-8 text-center">
           <p className="text-gray-500">You don't have any factories yet.</p>
         </div>

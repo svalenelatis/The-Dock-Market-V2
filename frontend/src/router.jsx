@@ -2,6 +2,7 @@ import { createBrowserRouter } from 'react-router-dom'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
+import ErrorPage from './pages/ErrorPage'
 import Landing from './pages/Landing'
 import Auth from './pages/Auth'
 import VerifyEmail from './pages/VerifyEmail'
@@ -13,85 +14,31 @@ import Transactions from './pages/Transactions'
 import Factories from './pages/Factories'
 import Admin from './pages/Admin'
 
-/**
- * Application router using React Router v6 Data Router pattern.
- *
- * Navigation architecture:
- *   - Landing, Auth, and VerifyEmail are standalone (no nav bar).
- *   - All other pages use the Layout wrapper which renders the shared NavBar.
- *   - See docs/architecture.md (Frontend pages) for the full pattern.
- */
-const router = createBrowserRouter([
-  // Standalone pages (no shared nav)
-  {
-    path: '/',
-    element: <Landing />,
-  },
-  {
-    path: '/auth',
-    element: <Auth />,
-  },
-  {
-    path: '/verify-email',
-    element: <VerifyEmail />,
-  },
+const forPlayers = (page) => <ProtectedRoute>{page}</ProtectedRoute>
 
-  // Onboarding flow (standalone, no nav — requires auth but not completed onboarding)
+/** See docs/architecture.md (Frontend pages) before adding a page. */
+export const routes = [
   {
-    path: '/onboarding',
-    element: <Onboarding />,
-  },
-
-  // Pages with shared NavBar layout
-  {
-    element: <Layout />,
+    errorElement: <ErrorPage />,
     children: [
+      { path: '/', element: <Landing /> },
+      { path: '/auth', element: <Auth /> },
+      { path: '/verify-email', element: <VerifyEmail /> },
+      { path: '/onboarding', element: <ProtectedRoute onboarding><Onboarding /></ProtectedRoute> },
       {
-        path: '/dashboard',
-        element: (
-          <ProtectedRoute>
-            <Dashboard />
-          </ProtectedRoute>
-        ),
-      },
-      {
-        path: '/market',
-        element: <Market />,
-      },
-      {
-        path: '/inventories',
-        element: (
-          <ProtectedRoute>
-            <Inventories />
-          </ProtectedRoute>
-        ),
-      },
-      {
-        path: '/transactions',
-        element: (
-          <ProtectedRoute>
-            <Transactions />
-          </ProtectedRoute>
-        ),
-      },
-      {
-        path: '/factories',
-        element: (
-          <ProtectedRoute>
-            <Factories />
-          </ProtectedRoute>
-        ),
-      },
-      {
-        path: '/admin',
-        element: (
-          <AdminRoute>
-            <Admin />
-          </AdminRoute>
-        ),
+        // Pages with the nav bar
+        element: <Layout />,
+        children: [
+          { path: '/market', element: <Market /> },
+          { path: '/dashboard', element: forPlayers(<Dashboard />) },
+          { path: '/inventories', element: forPlayers(<Inventories />) },
+          { path: '/transactions', element: forPlayers(<Transactions />) },
+          { path: '/factories', element: forPlayers(<Factories />) },
+          { path: '/admin', element: <AdminRoute><Admin /></AdminRoute> },
+        ],
       },
     ],
   },
-])
+]
 
-export default router
+export default createBrowserRouter(routes)

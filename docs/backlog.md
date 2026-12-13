@@ -19,6 +19,12 @@ Work that isn't scheduled. Remove items when they are done.
 - **A deleted player can't play again.** Their login still works, but nothing gives them a new player record.
 - **The audit log has no screen.** It can only be read in Supabase.
 
+## Player pages
+
+- **Prices are shown in dollars on the map and in gold everywhere else.**
+- **City labels on the map** start at the city's position instead of being centered on it, so cities on the right edge fall outside the map.
+- **Cargo can't be moved by touch.** Dragging and double-clicking need a mouse. Enter works from a keyboard.
+
 ## Scale
 
 - **Reads stop at 1,000 rows**, the Supabase limit. Factories reach it at about 55 players who each hold every item. Some players would then silently miss production. Add paging before a larger launch.
@@ -27,7 +33,7 @@ Work that isn't scheduled. Remove items when they are done.
 
 - There is no ESLint setup.
 - `npm test` in the backend starts watch mode, and its Vitest config is in `vite.config.js`.
-- The frontend builds into one 570 KB file. Loading the admin panel separately would shrink it for players.
+- The frontend builds into one 550 KB file. Loading the admin panel separately would shrink it for players.
 - React Router prints warnings about version 7 during tests.
 - `ConfirmDialog` is a general component, but lives in `components/admin/`.
 - Some database trigger functions set no `search_path`, which Supabase reports as a low-risk warning.

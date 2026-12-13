@@ -38,7 +38,7 @@ Everything runs on numbered game days. **One game day is 24 real hours** by defa
 - **When sending:** the ship must be docked, must hold what it sells, and must have room for what it buys. Gold isn't checked or reserved.
 - **On arrival:** prices are the city's current prices, not the ones seen when sending.
 - **Partial purchases:** if gold is short, the ship buys as many as it can afford. The trade still counts as completed.
-- The trade records what was bought and sold, and at what price. Players can't see that yet.
+- The trade history shows what was bought and sold, at what price, and why a trade failed.
 - **Retired items** can be sold but not bought. If one is retired while a ship is on its way to buy it, the ship buys none.
 - **Retired cities** can't be traded with or used as a home port. Ships already on their way still trade there.
 - If an action is invalid on arrival, such as an item with no price there, the whole trade fails with no effect and the ship sails home.

@@ -19,7 +19,9 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | To change... | Look in |
 |---|---|
 | Prices, tags and random events | [game/market.js](../backend/game/market.js) |
-| Sending ships, settling trades, returns | [game/trades.js](../backend/game/trades.js), [Transactions.jsx](../frontend/src/pages/Transactions.jsx) |
+| Sending ships, settling trades, returns | [game/trades.js](../backend/game/trades.js) |
+| The trade form and trade history | [components/trades/](../frontend/src/components/trades/), [lib/tradePlan.js](../frontend/src/lib/tradePlan.js), [lib/tradeHistory.js](../frontend/src/lib/tradeHistory.js) |
+| What the player pages read, and when they refresh | [hooks/useGameData.js](../frontend/src/hooks/useGameData.js) |
 | Factory production | [game/factories.js](../backend/game/factories.js) |
 | Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
 | Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 021. |
@@ -43,7 +45,7 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | `unwrap(result, 'Ship')` in `lib/errors.js` | Get the data from a Supabase result, or throw. Missing rows become 404 and duplicates 409. Other database errors become 500 without details. |
 | `assertValid`, `firstRow` in `utils/http.js` | Throw if a validator found problems, or if an update matched nothing |
 
-**Tests:** [fakeSupabase.js](../backend/test-utils/fakeSupabase.js) is an in-memory database for testing game code and routes. Database functions and migrations are tested on real Postgres, in memory, in [database.test.js](../backend/test-utils/database.test.js). [Admin.test.jsx](../frontend/src/pages/Admin.test.jsx) uses the admin panel against the real routes, so it needs the backend's packages installed.
+**Tests:** [fakeSupabase.js](../backend/test-utils/fakeSupabase.js) is an in-memory database for testing game code and routes. Database functions and migrations are tested on real Postgres, in memory, in [database.test.js](../backend/test-utils/database.test.js). [Admin.test.jsx](../frontend/src/pages/Admin.test.jsx) and [Player.test.jsx](../frontend/src/pages/Player.test.jsx) use the pages against the real routes, so they need the backend's packages installed.
 
 ## Authentication
 
@@ -160,13 +162,26 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 | `/` | Landing | No | Anyone |
 | `/auth` | Sign in or sign up | No | Anyone |
 | `/verify-email` | Verify email | No | Anyone |
-| `/onboarding` | Onboarding | No | No guard. The page checks the session itself. |
+| `/onboarding` | Onboarding | No | `ProtectedRoute` with `onboarding` |
 | `/market` | Map and prices | Yes | Anyone |
 | `/dashboard`, `/inventories`, `/transactions`, `/factories` | Player pages | Yes | `ProtectedRoute` |
 | `/admin` | Admin panel | Yes | `AdminRoute` |
 
-- **`ProtectedRoute`** sends signed-out users to `/auth`, and players who haven't finished onboarding to `/onboarding`.
+- **`ProtectedRoute`** sends signed-out users to `/auth`, and players who haven't finished onboarding to `/onboarding`. It also explains accounts that are archived or have no player.
 - **`AdminRoute`** only hides the page, using `useAdminRole`. The backend checks every admin request again.
+
+- **`ErrorPage`** is shown when a page crashes and for addresses that don't exist.
+
+### Reading data
+
+Every player page reads through the hooks in [useGameData.js](../frontend/src/hooks/useGameData.js), which share one TanStack Query cache.
+
+- **Show a page** with [Loaded.jsx](../frontend/src/components/Loaded.jsx). It handles loading and errors, and keeps a page on screen while its data refreshes, so open forms aren't reset.
+- **After a player does something,** call the function from `useRefreshPlayer()`. Changes made through `useAdminApi` refresh everything by themselves.
+- **When the day changes,** `Layout` refreshes everything. The day number changes before the day's steps finish, and the browser can't see when they do, so it refreshes several times over 90 seconds.
+- **Key queries by user ID,** never by the `user` object. Supabase sends a new one each time the browser tab is shown.
+
+The trade form works out its own preview in `tradePlan.js`, so it can respond while the player types. Its tests compare it with the backend's rules. If you change `checkPlan` or `settle`, change it too.
 
 **To add a page:**
 1. Create it in `src/pages/`.

@@ -78,9 +78,10 @@ describe('player routes', () => {
     expect(res).toMatchObject({ status: 500, body: { error: 'Internal server error' } })
   })
 
-  it('report onboarding status even without a player', async () => {
-    expect((await call('p1', 'GET', '/onboarding/status')).body).toEqual({ onboarding_complete: false, player_exists: true })
-    expect((await call('nobody', 'GET', '/onboarding/status')).body).toEqual({ onboarding_complete: null, player_exists: false })
+  it('say what a new player was given', async () => {
+    fake.onRpc('complete_onboarding', ({ p_ship, p_factory }) => ({ data: { ship: p_ship, factory: p_factory }, error: null }))
+    const res = await call('p1', 'POST', '/onboarding/complete', { ship_name: ' Tern ' })
+    expect(res.body).toMatchObject({ gold: 100, ship: { name: 'Tern', cargo_capacity: 15 }, factory: { output_production: { item: 'Grain', quantity: 2 } } })
   })
 })
 

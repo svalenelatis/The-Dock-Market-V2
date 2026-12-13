@@ -14,6 +14,11 @@ export function formatCurrency(price) {
   return `$${Number(price).toFixed(2)}`
 }
 
+/** An amount of gold without its unit, e.g. "1,234.5" */
+export function formatGold(amount) {
+  return Number(amount).toLocaleString(undefined, { maximumFractionDigits: 2 })
+}
+
 /**
  * Sorts an array of price entries alphabetically by item name.
  *

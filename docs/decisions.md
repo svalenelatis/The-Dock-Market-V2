@@ -64,6 +64,10 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **The audit log keeps entries from removed admins.** It has no link to `admin_users`, because that link deleted an admin's history with them.
 
+**The trade form repeats some trade rules.** It has to show cargo, cost and problems while the player types. The backend still decides. *Cost:* two copies of the rules, kept the same by a test.
+
+**Pages refresh when the day changes, not continuously.** Nothing else in the game changes by itself, and it keeps Supabase usage low. *Cost:* a gift from an admin appears only on the next refresh, such as when the player opens a page or comes back to the browser tab.
+
 **Placeholder columns and settings stay.** They are listed in [game-design.md](game-design.md#planned-not-working-yet).
 
 **`CLAUDE.md` is public.** It helps anyone who installs the game, and contains nothing private.

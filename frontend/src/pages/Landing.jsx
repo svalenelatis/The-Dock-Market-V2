@@ -10,7 +10,7 @@ export default function Landing() {
       <div className="max-w-4xl mx-auto px-4 py-16 flex flex-col items-center text-center">
         <h1 className="text-5xl font-bold mb-4">Dock Market</h1>
         <p className="text-xl text-blue-200 mb-8">
-          A naval trading simulator — buy, sell, and sail your way to fortune across 14 cities.
+          A naval trading simulator. Buy, sell and sail your way to fortune.
         </p>
 
         <div className="flex gap-4 mb-16">
@@ -32,19 +32,19 @@ export default function Landing() {
           <div className="bg-white/10 rounded-lg p-6">
             <h3 className="text-lg font-semibold mb-2">Trade Goods</h3>
             <p className="text-blue-200 text-sm">
-              Buy low, sell high across a network of cities with dynamic market prices.
+              Buy low and sell high across many cities, where prices change every game day.
             </p>
           </div>
           <div className="bg-white/10 rounded-lg p-6">
-            <h3 className="text-lg font-semibold mb-2">Manage Ships</h3>
+            <h3 className="text-lg font-semibold mb-2">Send Your Ship</h3>
             <p className="text-blue-200 text-sm">
-              Build your fleet with ships of varying speed and cargo capacity.
+              Fill the hold, choose a city and set sail. Prices may have moved by the time you arrive.
             </p>
           </div>
           <div className="bg-white/10 rounded-lg p-6">
-            <h3 className="text-lg font-semibold mb-2">Build Factories</h3>
+            <h3 className="text-lg font-semibold mb-2">Run a Factory</h3>
             <p className="text-blue-200 text-sm">
-              Invest in production facilities that generate items over time.
+              You start with a factory that makes goods to sell every game day.
             </p>
           </div>
         </div>

@@ -11,10 +11,9 @@ import { toPercent, isInBounds } from '../../lib/coordinateScaler'
  * Props:
  *   cities         — Array of { id, name, location: { x, y } | null }
  *   mapConfig      — { xMin, xMax, yMin, yMax }
- *   pricesByCityId — Record<string, PriceEntry[]>
  *   onCityClick    — (cityId: string) => void
  */
-export default function MapContainer({ cities, mapConfig, pricesByCityId, onCityClick }) {
+export default function MapContainer({ cities, mapConfig, onCityClick }) {
   const [imageError, setImageError] = useState(false)
 
   const handleImageError = () => {
@@ -44,7 +43,7 @@ export default function MapContainer({ cities, mapConfig, pricesByCityId, onCity
         </div>
       ) : (
         <img
-          src="/Lanae'tu v3.01 (2).png"
+          src="/map.webp"
           alt="World map"
           className="w-full h-full object-contain"
           onError={handleImageError}

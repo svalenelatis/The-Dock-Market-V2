@@ -161,16 +161,17 @@ function pickStartingFactory({ possible_outputs, possible_inputs, output_quantit
 
 /**
  * Give a new player their starting gold, ship and factory. Works once per player.
- * @returns {Promise<{ ship: object, factory: object }>}
+ * @returns {Promise<{ gold: number, ship: object, factory: object }>} What they were given
  */
 async function startPlayer(playerId, shipName) {
   const start = await getSetting('starting_player_state')
-  return unwrap(await supabase.rpc('complete_onboarding', {
+  const given = unwrap(await supabase.rpc('complete_onboarding', {
     p_player_id: playerId,
     p_gold: start.starting_gold,
     p_ship: { name: shipName, ...start.first_ship },
     p_factory: pickStartingFactory(start.first_factory),
   }), 'Player')
+  return { gold: start.starting_gold, ...given }
 }
 
 module.exports = {

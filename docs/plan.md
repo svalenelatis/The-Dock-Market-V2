@@ -182,21 +182,21 @@ Rebuilt one section at a time. Each section replaces its old version in the same
 
 **Done when:** every control you used in the last playtest works from the panel without touching Supabase, and every admin route has a screen or is deleted.
 
-## Stage 5: Player pages
+## Stage 5: Player pages (done)
 
-- [ ] Replace both sets of data hooks with one, using a small query cache (TanStack Query)
-- [ ] Refresh pages when the day changes, and after the player does something
-- [ ] Show the current day and time left in the nav bar
-- [ ] Onboarding shows the ship, factory and gold the player actually receives. It always says "Grain Factory" today.
-- [ ] Trade history shows requested and actual amounts, failure reasons, and readable return trips. Returns show a bare "x" today.
-- [ ] Correct ship status colors, and block transfers while one is in progress. Inventories checks for `sailing` and `IN_TRANSIT`, which don't exist.
-- [ ] Check free space in the transfer window, and explain an empty destination list
-- [ ] Remove a ship from the trade form once it is sent, and add a guard to `/onboarding`
-- [ ] Move the trade form's cargo and gold calculations into a tested file
-- [ ] Add an error page, and a screen for accounts with no player record
-- [ ] Stop switching browser tabs from resetting open forms, after confirming it happens
-- [ ] Compress and rename the 30 MB map image
-- [ ] Fix the landing page's claims about features players don't have yet
+- [x] Replace both sets of data hooks with one, using a small query cache (TanStack Query)
+- [x] Refresh pages when the day changes, and after the player does something
+- [x] Show the current day and time left in the nav bar
+- [x] Onboarding shows the ship, factory and gold the player actually receives. It always says "Grain Factory" today.
+- [x] Trade history shows requested and actual amounts, failure reasons, and readable return trips. Returns show a bare "x" today.
+- [x] Correct ship status colors, and block transfers while one is in progress. Inventories checks for `sailing` and `IN_TRANSIT`, which don't exist.
+- [x] Check free space in the transfer window, and explain an empty destination list
+- [x] Remove a ship from the trade form once it is sent, and add a guard to `/onboarding`
+- [x] Move the trade form's cargo and gold calculations into a tested file
+- [x] Add an error page, and a screen for accounts with no player record
+- [x] Stop switching browser tabs from resetting open forms, after confirming it happens
+- [x] Compress and rename the 30 MB map image
+- [x] Fix the landing page's claims about features players don't have yet
 
 **Done when:** a player can sign up, trade and see the result without reloading the page.
 

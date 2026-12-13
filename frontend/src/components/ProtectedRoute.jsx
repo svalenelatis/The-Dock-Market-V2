@@ -1,46 +1,54 @@
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { useOnboardingStatus } from '../hooks/useOnboardingStatus'
+import { usePlayer } from '../hooks/useGameData'
+import Loaded, { Spinner } from './Loaded'
 
 /**
- * Route guard component that protects child content from unauthenticated access
- * and redirects new players to the onboarding flow.
+ * Shows its children to signed-in players. Others go to /auth, and players who
+ * haven't finished onboarding go to /onboarding.
  *
- * - Shows a loading indicator while auth/onboarding state is being determined
- * - Redirects to /auth if no active session exists
- * - Redirects to /onboarding if player hasn't completed onboarding
- * - Renders children when a valid session is present and onboarding is done
- *
- * @param {{ children: import('react').ReactNode }} props
+ * @param {{ children: import('react').ReactNode, onboarding?: boolean }} props
+ *   onboarding: this is the onboarding page, so let new players in. It sends
+ *   everyone else away itself, because it still has a page to show them afterwards.
  */
-export default function ProtectedRoute({ children }) {
-  const { session, loading: authLoading } = useAuth()
-  const { onboardingComplete, playerExists, loading: onboardingLoading } = useOnboardingStatus()
+export default function ProtectedRoute({ children, onboarding = false }) {
+  const { session, loading } = useAuth()
+  const player = usePlayer()
 
-  if (authLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-      </div>
-    )
-  }
+  if (loading) return <Spinner />
+  if (!session) return <Navigate to="/auth" replace />
+  return (
+    <Loaded queries={[player]}>
+      {() => {
+        if (!player.data) return <NoPlayer />
+        if (!player.data.onboarding_complete && !onboarding) return <Navigate to="/onboarding" replace />
+        return (
+          <>
+            {player.data.archived && (
+              <p className="bg-yellow-50 border-b border-yellow-200 px-4 py-3 text-center text-sm text-yellow-800" role="status">
+                This account is archived. You can look around, but you can't trade or move cargo.
+              </p>
+            )}
+            {children}
+          </>
+        )
+      }}
+    </Loaded>
+  )
+}
 
-  if (!session) {
-    return <Navigate to="/auth" replace />
-  }
-
-  if (onboardingLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-      </div>
-    )
-  }
-
-  // If player exists but hasn't completed onboarding, send them there
-  if (playerExists && onboardingComplete === false) {
-    return <Navigate to="/onboarding" replace />
-  }
-
-  return children
+function NoPlayer() {
+  const { user, signOut } = useAuth()
+  return (
+    <main className="max-w-md mx-auto px-4 py-16 text-center">
+      <h1 className="text-2xl font-bold text-gray-800 mb-3">No player on this account</h1>
+      <p className="text-gray-600 mb-6">
+        You're signed in as {user?.email}, but this account has no player in the game. An admin may have removed it.
+        Ask whoever runs this game, or sign in with another account.
+      </p>
+      <button onClick={signOut} className="px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 transition">
+        Sign out
+      </button>
+    </main>
+  )
 }

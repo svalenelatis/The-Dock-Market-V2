@@ -10,7 +10,6 @@ describe('MapContainer', () => {
       <MapContainer
         cities={[]}
         mapConfig={mapConfig}
-        pricesByCityId={{}}
         onCityClick={() => {}}
       />
     )
@@ -25,7 +24,6 @@ describe('MapContainer', () => {
       <MapContainer
         cities={[]}
         mapConfig={mapConfig}
-        pricesByCityId={{}}
         onCityClick={() => {}}
       />
     )
@@ -47,7 +45,6 @@ describe('MapContainer', () => {
       <MapContainer
         cities={cities}
         mapConfig={mapConfig}
-        pricesByCityId={{}}
         onCityClick={() => {}}
       />
     )
@@ -65,7 +62,6 @@ describe('MapContainer', () => {
       <MapContainer
         cities={cities}
         mapConfig={mapConfig}
-        pricesByCityId={{}}
         onCityClick={() => {}}
       />
     )
@@ -83,7 +79,6 @@ describe('MapContainer', () => {
       <MapContainer
         cities={cities}
         mapConfig={mapConfig}
-        pricesByCityId={{}}
         onCityClick={() => {}}
       />
     )
@@ -102,7 +97,6 @@ describe('MapContainer', () => {
       <MapContainer
         cities={cities}
         mapConfig={mapConfig}
-        pricesByCityId={{}}
         onCityClick={onCityClick}
       />
     )

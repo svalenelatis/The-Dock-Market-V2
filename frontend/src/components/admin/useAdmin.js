@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiCall } from '../../lib/api'
 
 /**
  * A function that calls an admin route: api('/items', { method: 'POST', body }).
- * It stays the same when the token refreshes, so open forms aren't reset.
+ * It stays the same when the token refreshes, so open forms aren't reset. After a
+ * change, the player pages and the nav bar clock reload what they show.
  */
 export function useAdminApi() {
   const { session } = useAuth()
+  const queryClient = useQueryClient()
   const token = useRef(null)
   token.current = session?.access_token
-  return useCallback((path, options = {}) => apiCall(`/api/admin${path}`, { ...options, token: token.current }), [])
+  return useCallback(async (path, options = {}) => {
+    const result = await apiCall(`/api/admin${path}`, { ...options, token: token.current })
+    if (options.method && options.method !== 'GET') queryClient.invalidateQueries()
+    return result
+  }, [queryClient])
 }
 
 /**

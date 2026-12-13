@@ -19,4 +19,3 @@ async function loadPlayer(req, res, next) {
 
 /** Use on every route where a player does something. */
 module.exports = [authMiddleware, loadPlayer]
-module.exports.loadPlayer = loadPlayer

@@ -1,6 +1,7 @@
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useAdminRole } from '../hooks/useAdminRole'
+import { Spinner } from './Loaded'
 
 /**
  * Shows its children to admins only. Signed-out users go to /auth, and players to
@@ -10,13 +11,7 @@ export default function AdminRoute({ children }) {
   const { user } = useAuth()
   const { role, loading, error } = useAdminRole()
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-      </div>
-    )
-  }
+  if (loading) return <Spinner />
   if (!user) return <Navigate to="/auth" replace />
   if (error) {
     return (

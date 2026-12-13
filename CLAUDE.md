@@ -34,6 +34,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 - **Plain JavaScript and JSX**, no TypeScript. JSDoc comments are fine.
 - **The browser only reads game tables.** Writes go through the backend with the service role. Don't add client write policies.
 - **Calling the backend:** use `apiCall` from `frontend/src/lib/api.js`, or `useAdminApi` in the admin panel.
+- **Reading game data in the frontend:** use the hooks in `frontend/src/hooks/useGameData.js` and show the page with `Loaded`. Call `useRefreshPlayer()` after a player action.
 - **Game rules live in `backend/game/`.** Routes check the request, call a game function and send the result.
 - **Routes** are wrapped in `route()` from `utils/http.js`. Read Supabase results with `unwrap()`, and throw `UserError` for messages the user should see.
 - **Player routes** use `middleware/player.js`, which sets `req.player`.

@@ -1,12 +1,13 @@
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useAdminRole } from '../hooks/useAdminRole'
+import GameClock from './GameClock'
 
 /**
  * Shared navigation bar displayed on all pages (except auth/landing).
  *
  * Layout:
- *   LEFT  — Public links (always visible): Market
+ *   LEFT  — Public links (always visible): Market, and the game clock
  *   RIGHT — Authenticated links (only when signed in): Dashboard, Inventories, Transactions, Factories, Sign Out
  *           Admin link visible only to users with admin/super_admin role
  *
@@ -27,9 +28,9 @@ export default function NavBar() {
 
   return (
     <header className="bg-white shadow">
-      <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div className="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         {/* Left side — Public navigation */}
-        <nav className="flex items-center gap-4">
+        <nav className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <Link to="/" className="text-lg font-bold text-gray-800 mr-4">
             Dock Market
           </Link>
@@ -39,10 +40,11 @@ export default function NavBar() {
           >
             Market
           </Link>
+          <GameClock />
         </nav>
 
         {/* Right side — Authenticated navigation */}
-        <nav className="flex items-center gap-4">
+        <nav className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {session ? (
             <>
               <Link

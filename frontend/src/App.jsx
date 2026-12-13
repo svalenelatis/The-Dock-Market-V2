@@ -1,16 +1,18 @@
 import { RouterProvider } from 'react-router-dom'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from './contexts/AuthContext'
+import { createQueryClient } from './lib/queryClient'
 import router from './router'
 
-/**
- * Root application component.
- * Wraps the entire app in AuthProvider so all routes have access to auth state.
- * Uses RouterProvider with the data router for React Router v6 pattern.
- */
+const queryClient = createQueryClient()
+
+/** Sign-in state and game data are available to every page. */
 export default function App() {
   return (
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>
   )
 }

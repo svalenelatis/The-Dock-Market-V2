@@ -1,6 +1,7 @@
 import { createRequire } from 'module'
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, cleanup, configure } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // These use the panel the way an admin does, against the real backend routes with
 // an in-memory database. So a form that sends something its route doesn't accept
@@ -68,7 +69,7 @@ const confirm = async (name) => click(name, within(await screen.findByRole('dial
 const saved = (check) => waitFor(check)
 
 async function open(...tabs) {
-  render(<Admin />)
+  render(<QueryClientProvider client={new QueryClient()}><Admin /></QueryClientProvider>)
   for (const tab of tabs) await click(tab)
 }
 async function openPlayer() {
