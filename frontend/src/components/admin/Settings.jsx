@@ -12,11 +12,17 @@ export default function Settings() {
   const api = useAdminApi()
   const settings = useAdminData('/settings')
   const items = useAdminData('/items')
-  if (!settings.data || !items.data) return <Waiting on={[settings, items]} />
+  const clock = useAdminData('/clock')
+  if (!settings.data || !items.data || !clock.data) return <Waiting on={[settings, items, clock]} />
 
   async function save(key, value) {
     await api(`/settings/${key}`, { method: 'PUT', body: { value } })
     await settings.reload()
+  }
+
+  async function saveDayLength(values) {
+    await api('/clock/day-length', { method: 'PUT', body: values })
+    await clock.reload()
   }
 
   const { starting_gold, first_ship, first_factory } = settings.data.starting_player_state
@@ -25,13 +31,22 @@ export default function Settings() {
 
   return (
     <>
+      <Panel title="Day length">
+        <AdminForm
+          fields={[{ name: 'minutes', label: 'Minutes in a game day', type: 'number', step: 1, min: 1, max: 43200, help: '1440 is one real day. Time already spent in the current day still counts.' }]}
+          initial={{ minutes: clock.data.clock.day_length_minutes }}
+          submitLabel="Save day length"
+          onSubmit={saveDayLength}
+        />
+      </Panel>
+
       {SIMPLE.map(({ key, title, ...field }) => (
         <Panel key={key} title={title}>
           <AdminForm fields={[{ name: 'value', type: 'number', ...field }]} initial={{ value: settings.data[key] }} submitLabel={`Save ${title.toLowerCase()}`} onSubmit={({ value }) => save(key, value)} />
         </Panel>
       ))}
 
-      <Panel title="New players" help="What a player gets when they finish onboarding. The day length is on the Overview.">
+      <Panel title="New players" help="What a player gets when they finish onboarding.">
         <AdminForm
           fields={[
             { name: 'starting_gold', label: 'Gold', type: 'number', step: 1, min: 0, max: 999999999 },

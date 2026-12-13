@@ -27,7 +27,7 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 021. |
 | Resetting the game | [game/reset.js](../backend/game/reset.js), and `reset_game` in migration 021 |
 | Game settings and their defaults | [game/settings.js](../backend/game/settings.js) |
-| The clock: current day, pausing, day length | [game/clock.js](../backend/game/clock.js), [ClockWidget.jsx](../frontend/src/components/admin/ClockWidget.jsx) |
+| The clock: current day, pausing, day length | [game/clock.js](../backend/game/clock.js), [ClockWidget.jsx](../frontend/src/components/admin/ClockWidget.jsx), [Settings.jsx](../frontend/src/components/admin/Settings.jsx) (day length) |
 | What happens each day | [game/day.js](../backend/game/day.js) |
 | Admin panel | [Admin.jsx](../frontend/src/pages/Admin.jsx), [components/admin/](../frontend/src/components/admin/) and [routes/admin/](../backend/routes/admin/) |
 | Starting cities, items and tags | [seed.sql](../supabase/seed.sql) |
@@ -135,7 +135,7 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 | Players | `/players`, `/ships`, `/factories` |
 | Market | `/market`, `/price-overrides` |
 | World | `/items`, `/cities`, `/city-tags`, `/map` |
-| Settings | `/settings` |
+| Settings | `/settings`, `/clock/day-length` |
 | Admins (super admins only) | `/admins` |
 
 **On the page:**

@@ -32,12 +32,11 @@ describe('ClockWidget', () => {
     await waitFor(() => expect(apiCall).toHaveBeenCalledWith('/api/admin/clock/run-day', { method: 'POST', body: { day: 4 }, token: 't' }))
   })
 
-  it('sends the day length as a number, and shows errors', async () => {
+  it('shows errors', async () => {
     show()
-    fireEvent.change(await screen.findByLabelText(/Day length/), { target: { value: '5' } })
+    const resume = await screen.findByRole('button', { name: 'Resume' })
     apiCall.mockRejectedValueOnce(new Error('Not allowed'))
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(resume)
     expect((await screen.findByRole('alert')).textContent).toBe('Not allowed')
-    expect(apiCall).toHaveBeenCalledWith('/api/admin/clock/day-length', { method: 'PUT', body: { minutes: 5 }, token: 't' })
   })
 })

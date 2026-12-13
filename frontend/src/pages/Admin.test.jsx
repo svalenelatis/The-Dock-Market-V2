@@ -226,7 +226,7 @@ describe('Market', () => {
     fill('Amount 1', '0.5', form)
     fill('Item 2', 'tags:Metal', form)
     fill('Amount 2', '-1', form)
-    fill('Days it affects prices', '3', form)
+    fill('Days it affects demand', '3', form)
     await click('Add override', form)
     await saved(() => expect(table('city_tags')[1]).toMatchObject({ name: 'Festival', is_admin_override: true, effects: { goods: { Grain: 0.5 }, tags: { Metal: -1 } } }))
     expect(table('city_tag_assignments')[1]).toMatchObject({ city_id: 'c1', is_permanent: false, expires_on_day: 7 })
@@ -239,7 +239,7 @@ describe('Market', () => {
     await open('Market')
     const override = await card('Festival in Katu')
     await click('End after the next day', override)
-    await override.findByText('Grain +1 (until day 5)')
+    await override.findByText('Demand: Grain +1 (until day 5)')
     await click('Remove now', override)
     await confirm('Remove now')
     await saved(() => expect(table('city_tags').map((t) => t.id)).toEqual(['t1']))
@@ -285,7 +285,7 @@ describe('World', () => {
     await click('Add a tag or event', katu)
     fill('Tag', 't1', katu)
     fireEvent.click(katu.getByLabelText('Permanent'))
-    fill('Days it affects prices', '2', katu)
+    fill('Days it affects demand', '2', katu)
     await click('Add tag', katu)
     await saved(() => expect(table('city_tag_assignments')[1]).toMatchObject({ city_id: 'c1', tag_id: 't1', is_permanent: false, expires_on_day: 6 }))
 
@@ -312,7 +312,7 @@ describe('World', () => {
     await click('Edit tag', mining)
     fill('Amount 1', '-0.4', mining)
     await click('Save tag', mining)
-    await mining.findByText('Iron -0.4')
+    await mining.findByText('Demand: Iron -0.4')
     await click('Retire', mining)
     await confirm('Retire')
     await button('Bring back', mining)
@@ -339,6 +339,17 @@ describe('Settings', () => {
     fill('Most buys and sells in one trade', '4')
     await click('Save trade size')
     await saved(() => expect(Object.fromEntries(table('configurations').map((c) => [c.key, c.value]))).toEqual({ random_tag_chance: 0.5, ship_speed_scalar: 2, max_trade_actions: 4 }))
+  })
+
+  it('changes the day length', async () => {
+    fake.onRpc('set_day_length', ({ p_minutes }) => ({ data: Object.assign(table('game_clock')[0], { day_length_minutes: p_minutes }), error: null }))
+    await open('Settings')
+    const input = await screen.findByLabelText('Minutes in a game day')
+    expect(input.value).toBe('60')
+    fireEvent.change(input, { target: { value: '5' } })
+    await click('Save day length')
+    await screen.findByText('Saved')
+    expect(table('game_clock')[0].day_length_minutes).toBe(5)
   })
 
   it('saves what new players get', async () => {

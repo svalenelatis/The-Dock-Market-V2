@@ -52,7 +52,7 @@ export default function Market() {
         )}
       </Panel>
 
-      <Panel title="Price overrides" help="An override changes what prices in one city move toward, for as long as it lasts.">
+      <Panel title="Price overrides" help="An override changes demand in one city for as long as it lasts, and prices there follow.">
         {overrides.data.length === 0 && <p className="text-sm text-gray-500">There are no price overrides.</p>}
         {overrides.data.map((o) => (
           <Card

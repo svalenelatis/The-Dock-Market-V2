@@ -194,7 +194,9 @@ function ActionList({ actions, plan, maxActions, onRemove }) {
   )
 }
 
+/** A button that opens the fields for one action. Submitting adds it to the list and closes them. */
 function AddAction({ plan, prices, onAdd }) {
+  const [open, setOpen] = useState(false)
   const [action, setAction] = useState(NO_ACTION)
   const { type, itemName, amount } = action
   const buying = type === 'buy'
@@ -210,17 +212,34 @@ function AddAction({ plan, prices, onAdd }) {
   if (buying) hint = `Room for ${most} more`
   else if (choices.length === 0) hint = 'Nothing aboard to sell'
 
+  function close() {
+    setAction(NO_ACTION)
+    setOpen(false)
+  }
+
   function submit(e) {
     e.preventDefault()
     if (!ok) return
     onAdd({ type, itemName, quantity })
-    setAction({ ...NO_ACTION, type })
+    close()
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-full py-2 px-3 border border-dashed border-gray-300 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-50 transition"
+      >
+        + Add Action
+      </button>
+    )
   }
 
   return (
     <form onSubmit={submit} noValidate className="p-4 border border-dashed border-gray-300 rounded-lg space-y-3">
       <div className="grid grid-cols-3 gap-2 text-sm">
-        <select aria-label="Buy or sell" value={type} onChange={(e) => setAction({ ...NO_ACTION, type: e.target.value })} className={INPUT}>
+        <select aria-label="Buy or sell" autoFocus value={type} onChange={(e) => setAction({ ...NO_ACTION, type: e.target.value })} className={INPUT}>
           <option value="buy">Buy</option>
           <option value="sell">Sell</option>
         </select>
@@ -256,13 +275,22 @@ function AddAction({ plan, prices, onAdd }) {
         <span className={listing && quantity > most ? 'text-red-600' : ''}>{hint}</span>
         {ok && <span>about {formatGold(listing.price * quantity)} gold</span>}
       </p>
-      <button
-        type="submit"
-        disabled={!ok}
-        className="w-full py-2 px-3 bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
-      >
-        + Add Action
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={close}
+          className="py-2 px-3 bg-gray-200 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-300 transition"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={!ok}
+          className="flex-1 py-2 px-3 bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+        >
+          Submit Action
+        </button>
+      </div>
     </form>
   )
 }

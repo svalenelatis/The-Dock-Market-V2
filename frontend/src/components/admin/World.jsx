@@ -173,7 +173,7 @@ function Tags() {
     { name: 'can_be_event', label: 'Can happen as a random event', type: 'checkbox' },
   ]
   return (
-    <Panel title="Tags" help={`Tags change the prices of the cities that have them. Give them to cities under Cities. Item categories in use: ${categoriesOf(items.data).join(', ') || 'none'}.`}>
+    <Panel title="Tags" help={`Tags change demand in the cities that have them, and prices follow demand. Give them to cities under Cities. Item categories in use: ${categoriesOf(items.data).join(', ') || 'none'}.`}>
       <Opens label="Add a tag" variant="primary">
         {(close) => <AdminForm fields={fields} submitLabel="Add tag" onCancel={close} onSubmit={async (body) => { await send('POST', '/city-tags', body); close() }} />}
       </Opens>
