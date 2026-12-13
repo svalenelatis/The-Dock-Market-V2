@@ -24,6 +24,7 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 - **Express.js** REST API
 - Admin-protected routes for game management
 - Daily update handler for market simulation, transaction resolution, and factory production
+- In-process **node-cron** scheduler; schedules are stored in the `configurations` table
 - Structured logging with **Pino**
 - Hosted on **Railway**
 
@@ -48,10 +49,14 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 │   ├── routes/        API route handlers
 │   ├── middleware/    Auth, admin, error handling
 │   ├── utils/         Validators, calculations, constants
-│   └── lib/           Supabase client, logger, lifecycle
+│   └── lib/           Supabase client, logger, lifecycle, cron scheduler
+├── supabase/          Migrations and seed data
 ├── docs/              Architecture and implementation docs
+├── CLAUDE.md          Developer/agent guide: conventions, gotchas, current state
 └── dataObjects.json   Static game data (cities, items, tags, events)
 ```
+
+New to the codebase? Start with [CLAUDE.md](CLAUDE.md), then [docs/](docs/).
 
 ## Getting Started
 
@@ -91,7 +96,7 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 - `SUPABASE_URL` — Your Supabase project URL
 - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-side only)
 - `SUPABASE_ANON_KEY` - Generated anon key
-- `PORT` — Server port (default 3000)
+- `PORT` — Server port (default 3001)
 - `FRONTEND_URL` - Frontend URL pointer
 
 **Frontend** (`.env`):
@@ -109,7 +114,7 @@ cd backend && npm start
 cd frontend && npm run dev
 
 # Run tests
-cd backend && npm test
+cd backend && npx vitest run   # `npm test` runs in watch mode
 cd frontend && npm test
 ```
 
@@ -123,4 +128,4 @@ cd frontend && npm test
 
 ## License
 
-Open source. See LICENSE for details.
+Licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.

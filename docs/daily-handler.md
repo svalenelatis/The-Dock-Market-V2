@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Daily Handler is an Express endpoint that orchestrates all daily automated processes in Dock Market. It is triggered manually by an admin (or scheduled externally via cron/Railway cron) and performs three operations in sequence:
+The Daily Handler is the Express code behind Dock Market's automated world updates. It runs in two ways: on a schedule through the backend's built-in cron scheduler (see [Scheduling](#scheduling)), and on demand when an admin triggers it. It covers three operations:
 
 1. **Market Price Updates** — Recalculates all city price sheets using a PID-style market simulation algorithm
 2. **Transaction Processing** — Resolves all pending transactions whose scheduled date has arrived
@@ -22,6 +22,33 @@ The Daily Handler is an Express endpoint that orchestrates all daily automated p
 | POST | `/api/admin/daily-update/market` | Market update only |
 | POST | `/api/admin/daily-update/transactions` | Transaction processing only |
 | POST | `/api/admin/daily-update/factories` | Factory processing only |
+
+The processing functions (`runMarketUpdate`, `runTransactionProcessing`, `runFactoryProcessing`) are exported from the route file so the scheduler can call them directly.
+
+## Scheduling
+
+`backend/lib/scheduler.js` uses **node-cron** and starts when the server boots (`backend/index.js`, inside the `listen` callback). On shutdown, `lib/lifecycle.js` stops every job.
+
+### Configuration
+Schedules are rows in the `configurations` table whose key starts with `cron_`. The value is a cron expression stored as a JSONB string. Migration `20241001000014_seed_cron_schedules.sql` seeds these defaults:
+
+| Key | Default | Runs |
+|-----|---------|------|
+| `cron_transactions` | `0 * * * *` | `runTransactionProcessing` every hour |
+| `cron_market` | `0 */6 * * *` | `runMarketUpdate` every 6 hours |
+| `cron_factories` | `0 */6 * * *` | `runFactoryProcessing` every 6 hours |
+
+The job name is the key without the `cron_` prefix, and it must match one of the three runners. Keys that don't match a runner, and expressions that fail validation, are logged and skipped. Times use the server's local timezone.
+
+### Admin endpoints
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/admin/configurations/reload-schedules` | Stop all jobs and re-read `cron_*` rows (call after editing a schedule) |
+| GET | `/api/admin/configurations/schedules` | List currently scheduled jobs |
+
+### Differences from the manual endpoint
+- Cron runs each step as a **separate job**. The steps are not ordered against each other: when two jobs fire in the same minute (for example market and factories at :00), they run concurrently.
+- Scheduled runs **write no `admin_audit_log` row**. Their results only go to the Pino logs (`scheduler` child logger). Only `POST /api/admin/daily-update` runs all three steps in order and writes an audit record.
 
 ## Parallel Data Fetching
 
@@ -110,6 +137,8 @@ After a trade completes, the handler:
 1. Calculates the Euclidean distance between the target city and the player's home port
 2. Divides by ship speed to get travel days
 3. Creates a new `PENDING` transaction with `{ type: 'return' }` for that future date
+
+> **Playtest override (active):** `buildReturnTrips` currently ignores the calculated travel days and schedules the return for *today* (`playtestTravelDays = 0`, `daily-update.js:566-570`). Outbound trades get the same treatment in `routes/transactions.js:330-333`. To restore real travel times, remove those override lines.
 
 ## Factory Processing
 
