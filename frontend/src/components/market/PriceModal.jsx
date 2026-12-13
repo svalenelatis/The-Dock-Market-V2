@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react'
-import { formatCurrency, sortPriceEntries } from '../../lib/formatters'
+import { formatGold, sortPriceEntries } from '../../lib/formatters'
 
 /**
  * Modal dialog showing a city's price sheet.
@@ -121,7 +121,7 @@ export default function PriceModal({ cityName, prices, onClose }) {
                     {entry.active === false && <span className="ml-1 text-xs text-gray-500">(not sold here)</span>}
                   </span>
                   <span className="text-sm font-medium text-gray-900">
-                    {formatCurrency(entry.price)}
+                    {formatGold(entry.price)} gold
                   </span>
                 </li>
               ))}

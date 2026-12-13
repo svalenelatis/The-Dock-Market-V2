@@ -23,12 +23,6 @@ Work that isn't scheduled. Remove items when they are done.
 - **A deleted player can't play again.** Their login still works, but nothing gives them a new player record.
 - **The audit log has no screen.** It can only be read in Supabase.
 
-## Player pages
-
-- **Prices are shown in dollars on the map and in gold everywhere else.**
-- **City labels on the map** start at the city's position instead of being centered on it, so cities on the right edge fall outside the map.
-- **Cargo can't be moved by touch.** Dragging and double-clicking need a mouse. Enter works from a keyboard.
-
 ## Scale
 
 - **`normal_stock` is set by hand.** It should grow with the total cargo space of active players.

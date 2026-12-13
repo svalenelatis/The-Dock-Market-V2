@@ -1,30 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { formatCurrency, sortPriceEntries } from './formatters'
+import { formatGold, sortPriceEntries } from './formatters'
 
 describe('lib/formatters', () => {
-  describe('formatCurrency', () => {
-    it('formats an integer with two decimal places', () => {
-      expect(formatCurrency(10)).toBe('$10.00')
-    })
-
-    it('formats a decimal with one digit to two decimal places', () => {
-      expect(formatCurrency(0.5)).toBe('$0.50')
-    })
-
-    it('formats a number already with two decimal places', () => {
-      expect(formatCurrency(1234.56)).toBe('$1234.56')
-    })
-
-    it('formats zero', () => {
-      expect(formatCurrency(0)).toBe('$0.00')
-    })
-
-    it('formats a large number', () => {
-      expect(formatCurrency(99999.99)).toBe('$99999.99')
-    })
-
-    it('rounds to two decimal places', () => {
-      expect(formatCurrency(1.999)).toBe('$2.00')
+  describe('formatGold', () => {
+    it('shows up to two decimal places, without a unit', () => {
+      expect(formatGold(10)).toBe('10')
+      expect(formatGold(0.5)).toBe('0.5')
+      expect(formatGold(1.999)).toBe('2')
+      expect(formatGold(12.345)).toBe('12.35')
     })
   })
 

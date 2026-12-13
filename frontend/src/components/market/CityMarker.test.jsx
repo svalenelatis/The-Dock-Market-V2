@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import CityMarker from './CityMarker'
+import CityMarker, { labelShift } from './CityMarker'
 
 describe('CityMarker', () => {
   const city = { id: '1', name: 'Port Aldera', location: { x: 2, y: 3 } }
@@ -54,5 +54,14 @@ describe('CityMarker', () => {
   it('displays the city name as text content', () => {
     render(<CityMarker city={city} style={style} onClick={() => {}} />)
     expect(screen.getByText('Port Aldera')).toBeDefined()
+  })
+
+  it('centers the label on a city in the middle, and keeps it inside the map at the edges', () => {
+    expect(labelShift({ left: '50%', bottom: '50%' })).toBe('translate(-50%, 50%)')
+    expect(labelShift({ left: '100.00%', bottom: '0.00%' })).toBe('translate(-100%, 0%)')
+    expect(labelShift({ left: '0.00%', bottom: '100.00%' })).toBe('translate(0%, 100%)')
+
+    const { container } = render(<CityMarker city={city} style={style} onClick={() => {}} />)
+    expect(container.firstChild.style.transform).toBe('translate(-50%, 30%)')
   })
 })

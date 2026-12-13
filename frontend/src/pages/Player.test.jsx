@@ -192,7 +192,7 @@ describe('who can open what', () => {
     browser.from = from
     await click('Try again')
     await click('Port')
-    expect((await screen.findByRole('dialog', { hidden: true })).textContent).toContain('$30.00')
+    expect((await screen.findByRole('dialog', { hidden: true })).textContent).toContain('30 gold')
   })
 })
 
@@ -219,7 +219,7 @@ describe('playing', () => {
   it('loads, trades and comes home without reloading the page', async () => {
     await open('/inventories')
     const mine = await region('Personal Inventory')
-    fireEvent.doubleClick(await card('Grain', mine))
+    fireEvent.click(await card('Grain', mine))
     const dialog = within(await screen.findByRole('dialog'))
     await choose('Move to', 's1', dialog)
     await choose('Quantity', '16', dialog)
@@ -285,12 +285,12 @@ describe('playing', () => {
     await open('/market')
     await click('Port')
     const prices = within(await screen.findByRole('dialog', { hidden: true }))
-    prices.getByText('$30.00')
+    prices.getByText('30 gold')
     expect(prices.getAllByText('(not sold here)')).toHaveLength(2)
     table('price_sheets')[1].stock_level = 0.5 // so it has somewhere to go
     await runDay()
     await switchTabs()
-    await waitFor(() => expect(prices.queryByText('$30.00')).toBeNull())
+    await waitFor(() => expect(prices.queryByText('30 gold')).toBeNull())
   })
 
   it('shows what an admin gave the player when they open another page', async () => {
@@ -353,7 +353,7 @@ describe('moving cargo', () => {
     expect(transfer.mock.calls[0][0]).toMatchObject({ p_item_name: 'Grain', p_quantity: 15, p_from_ship: null, p_to_ship: 's1' })
 
     await drag('Grain', 'Gull', 'Personal Inventory')
-    fireEvent.doubleClick(await card('Grain', gull))
+    fireEvent.click(await card('Grain', gull))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(transfer).toHaveBeenCalledTimes(1)
 
@@ -368,7 +368,7 @@ describe('moving cargo', () => {
     await open('/inventories')
     await (await region('Gull')).findByText('Heading home')
     await drag('Grain', 'Personal Inventory', 'Gull')
-    fireEvent.doubleClick(await card('Grain', await region('Personal Inventory')))
+    fireEvent.click(await card('Grain', await region('Personal Inventory')))
     await screen.findByText(/All your ships are at sea/)
     expect(fake.rpcCalls).toEqual([])
   })

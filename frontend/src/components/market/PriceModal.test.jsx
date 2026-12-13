@@ -118,16 +118,16 @@ describe('PriceModal', () => {
   })
 
   // Prices display with correct formatting
-  it('displays prices sorted alphabetically with currency formatting', () => {
+  it('displays prices sorted alphabetically in gold', () => {
     renderModal()
     const items = screen.getAllByRole('listitem', { hidden: true })
     // Sorted: Copper, Iron, Wheat
     expect(items[0].textContent).toContain('Copper')
-    expect(items[0].textContent).toContain('$12.99')
+    expect(items[0].textContent).toContain('12.99 gold')
     expect(items[1].textContent).toContain('Iron')
-    expect(items[1].textContent).toContain('$25.00')
+    expect(items[1].textContent).toContain('25 gold')
     expect(items[2].textContent).toContain('Wheat')
-    expect(items[2].textContent).toContain('$3.50')
+    expect(items[2].textContent).toContain('3.5 gold')
   })
 
   it('marks items that the city only buys', () => {

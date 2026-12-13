@@ -8,7 +8,7 @@ import { PLAYER, listCargo, roomFor, total } from '../lib/cargo'
 
 /**
  * The player's inventory and their ships' cargo. Dragging an item moves as much of
- * it as fits. Double-clicking it, or pressing Enter, asks how many.
+ * it as fits. Clicking or tapping it, or pressing Enter or Space, asks how many.
  */
 export default function Inventories() {
   const inventory = useInventory()
@@ -52,7 +52,7 @@ function Holds({ inventory, ships, cargoByShip }) {
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
       <h1 className="text-2xl font-bold text-gray-800">Inventories</h1>
-      <p className="text-sm text-gray-500 mt-1 mb-6">Drag an item to move as much as fits, or double-click it to choose how many.</p>
+      <p className="text-sm text-gray-500 mt-1 mb-6">Tap or click an item to choose how many to move, or drag it to move as much as fits.</p>
 
       {transfer.isError && (
         <p className="fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium bg-red-600 text-white" role="alert">
@@ -142,9 +142,9 @@ function Place({ name, status, docked, cargo, busy, accepts, isOver, onOver, onD
               onDrag(item)
             }}
             onDragEnd={() => onDrag(null)}
-            onDoubleClick={() => movable && onChoose(item)}
+            onClick={() => movable && onChoose(item)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || !movable) return
+              if ((e.key !== 'Enter' && e.key !== ' ') || !movable) return
               e.preventDefault()
               onChoose(item)
             }}
