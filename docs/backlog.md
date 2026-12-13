@@ -18,11 +18,6 @@ Work that isn't scheduled. Remove items when they are done.
 - **Maybe: cargo sizes.** Every item takes one cargo space, so expensive items are usually the best cargo. In simulations the best is nearly always one of the five that cost 70 or more.
 - Can a player go broke with no income? Check starting gold, and factories that are given inputs.
 
-## Admin panel
-
-- **A deleted player can't play again.** Their login still works, but nothing gives them a new player record.
-- **The audit log has no screen.** It can only be read in Supabase.
-
 ## Scale
 
 - **`normal_stock` is set by hand.** It should grow with the total cargo space of active players.

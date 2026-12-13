@@ -83,13 +83,23 @@ describe('player routes', () => {
     const res = await call('p1', 'POST', '/onboarding/complete', { ship_name: ' Tern ' })
     expect(res.body).toMatchObject({ gold: 100, ship: { name: 'Tern', cargo_capacity: 15 }, factory: { output_production: { item: 'Grain', quantity: 2 } } })
   })
+
+  it('make a player for a signed-in account that has none', async () => {
+    fake.onRpc('create_player', () => ({ data: 'nobody', error: null }))
+    expect(await call('nobody', 'POST', '/onboarding/start')).toMatchObject({ status: 200 })
+    expect(fake.rpcCalls).toEqual([{ fn: 'create_player', args: { p_user_id: 'nobody' } }])
+    expect((await call(null, 'POST', '/onboarding/start')).status).toBe(401)
+
+    fake.onRpc('create_player', () => ({ data: null, error: { code: 'GM400', message: 'Confirm your email address first' } }))
+    expect(await call('nobody', 'POST', '/onboarding/start')).toMatchObject({ status: 400, body: { error: 'Confirm your email address first' } })
+  })
 })
 
 describe('admin routes', () => {
   const ship = { player_id: 'p1', name: 'Tern', speed: 2, cargo_capacity: 20 }
 
   it('are for admins only', async () => {
-    for (const path of ['cities', 'city-tags', 'clock', 'game', 'items', 'map', 'market/home', 'players', 'players/p1', 'price-overrides', 'settings']) {
+    for (const path of ['audit-log', 'cities', 'city-tags', 'clock', 'game', 'items', 'map', 'market/home', 'players', 'players/p1', 'price-overrides', 'settings']) {
       expect((await call('p1', 'GET', `/admin/${path}`)).status, path).toBe(403)
     }
     expect((await call('p1', 'POST', '/admin/ships', ship)).status).toBe(403)
@@ -300,5 +310,24 @@ describe('admin routes', () => {
     for (const minutes of [0, 1.5, '60', 43201, undefined]) {
       expect((await call('admin', 'PUT', '/admin/clock/day-length', { minutes })).status).toBe(400)
     }
+  })
+})
+
+describe('audit log', () => {
+  it('lists what admins did, newest first, a page at a time, with their emails', async () => {
+    const log = audits()
+    for (let i = 0; i < 52; i++) {
+      log.push({ id: `e${i}`, admin_id: i === 0 ? 'removed' : 'admin', action: 'UPDATE', entity_type: 'item', entity_id: 'i1', details: { n: i }, timestamp: new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString() })
+    }
+    const first = await call('admin', 'GET', '/admin/audit-log')
+    expect(first.status).toBe(200)
+    expect(first.body.more).toBe(true)
+    expect(first.body.entries).toHaveLength(50)
+    expect(first.body.entries[0]).toMatchObject({ id: 'e51', admin_email: 'a@x.test', details: { n: 51 } })
+
+    const next = await call('admin', 'GET', `/admin/audit-log?before=${encodeURIComponent(first.body.entries[49].timestamp)}`)
+    expect(next.body).toEqual({ more: false, entries: [expect.objectContaining({ id: 'e1' }), expect.objectContaining({ id: 'e0', admin_email: null })] })
+
+    expect((await call('admin', 'GET', '/admin/audit-log?before=soon')).status).toBe(400)
   })
 })

@@ -400,3 +400,27 @@ describe('Admins', () => {
     await saved(() => expect(table('admin_users')).toHaveLength(1))
   })
 })
+
+describe('Audit Log', () => {
+  it('shows what admins did, newest first, and loads older entries', async () => {
+    for (let i = 0; i < 51; i++) {
+      table('admin_audit_log').push({ id: `e${i}`, admin_id: i === 0 ? 'gone-admin-id' : 'boss', action: 'UPDATE', entity_type: 'city_tag', entity_id: `tag-${i}`, details: { n: i }, timestamp: new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString() })
+    }
+    await open('Audit Log')
+    await screen.findByText('tag-50')
+    expect(screen.getAllByText('boss@x.test')).toHaveLength(50)
+    expect(screen.queryByText('tag-0')).toBeNull()
+
+    await click('Load older')
+    await screen.findByText('tag-0')
+    expect(screen.getByText('Removed (gone-adm)')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
+
+    // A change made in the panel appears after a refresh
+    await click('Settings')
+    await click('Audit Log')
+    table('admin_audit_log').push({ id: 'new', admin_id: 'boss', action: 'CREATE', entity_type: 'item', entity_id: 'brand-new', details: null, timestamp: '2031-01-01T00:00:00Z' })
+    await click('Refresh')
+    await screen.findByText('brand-new')
+  })
+})

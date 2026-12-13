@@ -294,6 +294,35 @@ describe('cities and items', () => {
   })
 })
 
+describe('create_player', () => {
+  const player = async () => (await rows('SELECT username, gold::float AS gold, home_port_id, onboarding_complete FROM players WHERE id = $1', [P2]))[0]
+
+  it('lets a deleted player start again', async () => {
+    await db.query('UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1', [P2])
+    await db.exec(`DELETE FROM players WHERE id = '${P2}'`) // their login stays
+
+    expect(await rows('SELECT create_player($1) AS id', [P2])).toEqual([{ id: P2 }])
+    expect(await player()).toEqual({ username: 'b', gold: 100, home_port_id: HOME, onboarding_complete: false })
+    expect(await rows('SELECT create_player($1) AS id', [P2])).toEqual([{ id: P2 }]) // and again changes nothing
+  })
+
+  it('leaves an existing player alone, and refuses unconfirmed and unknown accounts', async () => {
+    await db.exec(`UPDATE players SET gold = 7 WHERE id = '${P2}'`)
+    await db.query('UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1', [P2])
+    await rows('SELECT create_player($1)', [P2])
+    expect(await player()).toMatchObject({ gold: 7 })
+
+    const unconfirmed = '00000000-0000-0000-0000-0000000000e1'
+    await db.query("INSERT INTO auth.users (id, email) VALUES ($1, 'new@x.test')", [unconfirmed])
+    expect(await failure('SELECT create_player($1)', [unconfirmed])).toMatchObject({ code: 'GM400', message: 'Confirm your email address first' })
+    expect(await failure('SELECT create_player($1)', ['00000000-0000-0000-0000-00000000dead'])).toMatchObject({ code: 'GM404' })
+  })
+
+  it('is for the backend only', async () => {
+    expect((await rows("SELECT has_function_privilege('authenticated', 'create_player(uuid)', 'EXECUTE') AS ok"))[0].ok).toBe(false)
+  })
+})
+
 describe('admin_audit_log', () => {
   it('keeps what an admin did after they are removed', async () => {
     await db.exec(`INSERT INTO admin_users (id, email, role) VALUES ('${P1}', 'a@x.test', 'admin');

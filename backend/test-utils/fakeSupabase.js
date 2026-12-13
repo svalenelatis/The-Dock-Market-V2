@@ -28,7 +28,7 @@ function createFakeSupabase(seed = {}) {
 
   function from(table) {
     if (!tables[table]) tables[table] = []
-    const state = { op: 'select', filters: [], payload: null, returning: false, single: null, conflict: null }
+    const state = { op: 'select', filters: [], payload: null, returning: false, single: null, conflict: null, order: [], limit: null }
 
     const builder = {
       select() {
@@ -38,6 +38,7 @@ function createFakeSupabase(seed = {}) {
       match(query) { for (const [col, val] of Object.entries(query)) builder.eq(col, val); return builder },
       eq(col, val) { state.filters.push((r) => value(r, col) === val); return builder },
       neq(col, val) { state.filters.push((r) => r[col] !== val); return builder },
+      lt(col, val) { state.filters.push((r) => r[col] != null && r[col] < val); return builder },
       lte(col, val) { state.filters.push((r) => r[col] != null && r[col] <= val); return builder },
       in(col, vals) { state.filters.push((r) => vals.includes(r[col])); return builder },
       ilike(col, pattern) {
@@ -45,8 +46,8 @@ function createFakeSupabase(seed = {}) {
         state.filters.push((r) => r[col].toLowerCase().includes(text))
         return builder
       },
-      order() { return builder },
-      limit() { return builder },
+      order(col, { ascending = true } = {}) { state.order.push({ col, ascending }); return builder },
+      limit(n) { state.limit = n; return builder },
       single() { state.single = 'one'; return builder },
       maybeSingle() { state.single = 'maybe'; return builder },
       update(obj) { state.op = 'update'; state.payload = obj; return builder },
@@ -86,8 +87,17 @@ function createFakeSupabase(seed = {}) {
       const hit = rows.filter((r) => state.filters.every((f) => f(r)))
 
       switch (state.op) {
-        case 'select':
-          return { data: hit.map(copy), count: hit.length, error: null }
+        case 'select': {
+          const sorted = [...hit].sort((a, b) => {
+            for (const { col, ascending } of state.order) {
+              const [x, y] = [value(a, col), value(b, col)]
+              if (x !== y) return (x < y ? -1 : 1) * (ascending ? 1 : -1)
+            }
+            return 0
+          })
+          const data = (state.limit == null ? sorted : sorted.slice(0, state.limit)).map(copy)
+          return { data, count: hit.length, error: null }
+        }
         case 'update':
           for (const r of hit) Object.assign(r, copy(state.payload))
           return { data: state.returning ? hit.map(copy) : null, error: null }

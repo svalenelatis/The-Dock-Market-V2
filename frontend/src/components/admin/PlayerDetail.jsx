@@ -97,7 +97,7 @@ export default function PlayerDetail({ id, onChanged, onDeleted }) {
         <DangerAction title="Delete this player" help="Permanently deletes the player and everything they own. This can't be undone.">
           <ActionButton
             variant="danger"
-            confirm={{ title: `Delete ${p.email}?`, message: 'This permanently deletes the player and everything they own. They can still sign in, but can\'t play again. Archive them instead if you might change your mind.' }}
+            confirm={{ title: `Delete ${p.email}?`, message: 'This permanently deletes the player and everything they own. If they sign in again, they start over as a new player. Archive them instead if you might change your mind.' }}
             onAction={async () => { await api(`/players/${id}`, { method: 'DELETE' }); onDeleted() }}
           >Delete player</ActionButton>
         </DangerAction>

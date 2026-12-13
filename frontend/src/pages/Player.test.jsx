@@ -156,10 +156,23 @@ describe('who can open what', () => {
     expect(router.state.location.pathname).toBe('/dashboard')
   })
 
-  it('explains an account with no player, and lets them sign out', async () => {
+  it('gives an account with no player a new one, such as after an admin deleted it', async () => {
+    fake.onRpc('create_player', ({ p_user_id }) => {
+      table('players').push({ id: p_user_id, email: 'n@x.test', gold: 100, home_port_id: 'c1', home_port: { name: 'Katu' }, onboarding_complete: false, archived: false })
+      return { data: p_user_id, error: null }
+    })
+    browser.session = newSession('nobody')
+    await open('/dashboard')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
+    expect(fake.rpcCalls.filter((c) => c.fn === 'create_player')).toHaveLength(1)
+  })
+
+  it('explains an account that cannot get a player, and lets them sign out', async () => {
+    fake.onRpc('create_player', () => ({ data: null, error: { code: 'GM400', message: 'Confirm your email address first' } }))
     browser.session = newSession('nobody')
     await open('/dashboard')
     await screen.findByText('No player on this account')
+    expect((await screen.findByRole('alert')).textContent).toBe('Confirm your email address first')
     await click('Sign out')
     await waitFor(() => expect(router.state.location.pathname).toBe('/auth'))
   })

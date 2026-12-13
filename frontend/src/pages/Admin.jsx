@@ -6,6 +6,7 @@ import Market from '../components/admin/Market'
 import World from '../components/admin/World'
 import Settings from '../components/admin/Settings'
 import Admins from '../components/admin/Admins'
+import AuditLog from '../components/admin/AuditLog'
 import { useAdminRole } from '../hooks/useAdminRole'
 
 const SECTIONS = [
@@ -14,6 +15,7 @@ const SECTIONS = [
   { id: 'market', label: 'Market', Section: Market },
   { id: 'world', label: 'World', Section: World },
   { id: 'settings', label: 'Settings', Section: Settings },
+  { id: 'audit', label: 'Audit Log', Section: AuditLog },
   { id: 'admins', label: 'Admins', Section: Admins, superAdminOnly: true },
 ]
 

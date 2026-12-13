@@ -4,7 +4,7 @@ How Dock Market plays, as the code works today. For how it is built, see [archit
 
 ## Player loop
 
-1. A player signs up and verifies their email. A database trigger creates their player record with Katu as home port, or another open city if Katu is retired.
+1. A player signs up and verifies their email. A database trigger creates their player record with Katu as home port, or another open city if Katu is retired. An account that signs in without one, such as a deleted player, gets one then.
 2. **Onboarding:** they name a ship, and receive that ship, one factory and starting gold. The factory's output is picked at random from a list.
 3. They load cargo from their inventory onto a docked ship.
 4. They send the ship to one city with a list of buys and sells. The ship is now `TRAVELING`.
@@ -104,6 +104,10 @@ A temporary tag starts affecting prices the day after it begins, and affects as 
 ## Archived players
 
 An archived player can't trade, move cargo or finish onboarding, and their factories pause. Ships already at sea finish their trips.
+
+## Deleted players
+
+Deleting a player removes everything they own, but not their login. If they sign in again, they get a new player and go through onboarding, like a new account.
 
 ## Resetting the game
 

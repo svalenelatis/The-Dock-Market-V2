@@ -77,7 +77,7 @@ for (const [path, archived] of [['archive', true], ['unarchive', false]]) {
   }))
 }
 
-/** DELETE /api/admin/players/:id. The database deletes everything they own with them. Their login stays. */
+/** DELETE /api/admin/players/:id. The database deletes everything they own with them. Their login stays, and signing in again starts them over. */
 router.delete('/:id', route(async (req, res) => {
   const player = firstRow(unwrap(await supabase
     .from('players').delete().eq('id', req.params.id).select('id, email'), 'Player'), 'Player')

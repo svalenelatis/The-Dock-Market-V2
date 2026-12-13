@@ -26,7 +26,7 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | What the player pages read, and when they refresh | [hooks/useGameData.js](../frontend/src/hooks/useGameData.js) |
 | Factory production | [game/factories.js](../backend/game/factories.js) |
 | Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
-| Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 021. |
+| Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). `create_player`, which the signup trigger also uses, is in migration 025. |
 | Resetting the game | [game/reset.js](../backend/game/reset.js), and `reset_game` in migration 022 |
 | Game settings and their defaults | [game/settings.js](../backend/game/settings.js) |
 | The clock: current day, pausing, day length | [game/clock.js](../backend/game/clock.js), [ClockWidget.jsx](../frontend/src/components/admin/ClockWidget.jsx), [Settings.jsx](../frontend/src/components/admin/Settings.jsx) (day length) |
@@ -152,6 +152,7 @@ Use it to compare settings, not to predict real incomes: the simulated players i
 | Market | `/market`, `/price-overrides` |
 | World | `/items`, `/cities`, `/city-tags`, `/map` |
 | Settings | `/settings`, `/clock/day-length` |
+| Audit Log | `/audit-log` (read only, a page at a time) |
 | Admins (super admins only) | `/admins` |
 
 **On the page:**
@@ -165,7 +166,7 @@ Use it to compare settings, not to predict real incomes: the simulated players i
 
 - Protect them with `router.use(adminAuth)`, which is the default export of `middleware/admin.js`.
 - Validate input with [admin-validators.js](../backend/utils/admin-validators.js).
-- Record changes with `recordAudit` from [audit.js](../backend/utils/audit.js), after saving them. It logs its own failures and never throws.
+- Record changes with `recordAudit` from [audit.js](../backend/utils/audit.js), after saving them. It logs its own failures and never throws. The Audit Log tab shows them.
 - Wrap changes that a running day could overwrite in `runExclusive`, as setting a price does.
 
 **Market events are called price overrides in the code, and have no table of their own.** Each is a city tag with `is_admin_override = true` plus an assignment to a city. The tag is deleted when the override ends. The market treats it like any other tag. The flag is on `city_tags`, not on the assignment.

@@ -160,6 +160,15 @@ function pickStartingFactory({ possible_outputs, possible_inputs, output_quantit
 }
 
 /**
+ * Make a player for a confirmed account that has none, such as one an admin
+ * deleted. They start with nothing and go through onboarding. Does nothing if
+ * the account already has a player.
+ */
+async function createPlayer(userId) {
+  unwrap(await supabase.rpc('create_player', { p_user_id: userId }), 'Account')
+}
+
+/**
  * Give a new player their starting gold, ship and factory. Works once per player.
  * @returns {Promise<{ gold: number, ship: object, factory: object }>} What they were given
  */
@@ -191,5 +200,6 @@ module.exports = {
   freeShip,
   setHomePort,
   pickStartingFactory,
+  createPlayer,
   startPlayer,
 }
