@@ -8,12 +8,10 @@ import supabase from '../lib/supabase'
  *
  * Layout:
  *   LEFT  — Public links (always visible): Market
- *   RIGHT — Authenticated links (only when signed in): Dashboard, Ships, Transactions, Sign Out
+ *   RIGHT — Authenticated links (only when signed in): Dashboard, Inventories, Transactions, Factories, Sign Out
  *           Admin link visible only to users with admin/super_admin role
  *
- * See .kiro/steering/navigation.md for the full navigation architecture decision.
- *
- * Validates: Requirements 1.3
+ * See docs/architecture.md (Frontend pages) before adding a page or link.
  */
 export default function NavBar() {
   const { session, user, signOut } = useAuth()

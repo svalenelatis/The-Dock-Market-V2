@@ -18,8 +18,6 @@ const TABS = [
  * Access control is handled by the AdminRoute wrapper in router.jsx.
  *
  * Tabs: Player Search, Game Control, Game Objects, Configuration
- *
- * Validates: Requirements 1.1, 1.2, 1.7
  */
 export default function Admin() {
   const [activeTab, setActiveTab] = useState('player-search')

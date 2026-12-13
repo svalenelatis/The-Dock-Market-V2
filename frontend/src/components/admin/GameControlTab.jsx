@@ -11,8 +11,6 @@ import InlineValidationError from './InlineValidationError'
  * 2. Ship & Factory Creation — forms for creating ships/factories for players
  * 3. Price Override Section — admin tag creation and assignment
  *
- * Validates: Requirements 4.1, 4.5, 6.6, 7.6
- *
  * @param {{ token: string }} props
  */
 export default function GameControlTab({ token }) {

@@ -10,7 +10,7 @@ const router = Router()
 router.use(adminAuth)
 
 // --- GET /api/admin/price-overrides ---
-// Requirement 8.4: List all active admin tag assignments across all cities
+// List all active admin tag assignments across all cities
 router.get('/', async (req, res) => {
   try {
     req.log.info({ module: 'admin', operation: 'listPriceOverrides' }, 'Listing active admin tag assignments')
@@ -35,7 +35,7 @@ router.get('/', async (req, res) => {
 })
 
 // --- POST /api/admin/price-overrides ---
-// Requirements 8.1, 8.2, 8.3, 8.7: Create admin tag and assign to city
+// Create admin tag and assign to city
 router.post('/', async (req, res) => {
   try {
     const { name, description, effects, city_id, is_permanent, expires_at } = req.body
@@ -66,7 +66,7 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ errors })
     }
 
-    // Requirement 8.3: If not permanent, expires_at must be provided
+    // If not permanent, expires_at must be provided
     if (!is_permanent && !expires_at) {
       return res.status(400).json({ errors: ['expires_at is required for non-permanent assignments'] })
     }
@@ -89,7 +89,7 @@ router.post('/', async (req, res) => {
       return res.status(404).json({ error: 'City not found' })
     }
 
-    // Requirement 8.2: Create the city_tag with is_admin_override=true
+    // Create the city_tag with is_admin_override=true
     const tagData = {
       name: sanitizeString(name),
       description: sanitizeString(description),
@@ -109,7 +109,7 @@ router.post('/', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Requirement 8.7: Check for duplicate assignment (same tag name already active on same city)
+    // Check for duplicate assignment (same tag name already active on same city)
     const { data: existingAssignment, error: dupCheckError } = await supabase
       .from('city_tag_assignments')
       .select('id, tag_id, city_tags(name, is_admin_override)')
@@ -151,7 +151,7 @@ router.post('/', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Requirement 14.1, 14.5: Write audit log — return 500 if it fails
+    // Write audit log — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'CREATE', 'city_tag', createdTag.id, {
       tag: tagData,
       assignment: assignmentData,
@@ -175,7 +175,7 @@ router.post('/', async (req, res) => {
 })
 
 // --- DELETE /api/admin/price-overrides/:id ---
-// Requirement 8.5: Remove admin tag assignment (immediate or expire)
+// Remove admin tag assignment (immediate or expire)
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params
@@ -231,7 +231,7 @@ router.delete('/:id', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Requirement 14.1, 14.5: Write audit log — return 500 if it fails
+    // Write audit log — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'DELETE', 'city_tag', assignment.tag_id, {
       assignment_id: id,
       city_id: assignment.city_id,

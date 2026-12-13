@@ -339,7 +339,7 @@ async function runMarketUpdate() {
 // TRANSACTION PROCESSING
 // ============================================================
 //
-// Safety model (docs/playtest-stability-plan.md D3/D4):
+// Safety model:
 //   1. Claim: due PENDING rows are atomically flipped to EXECUTING. Only
 //      claimed rows are processed, so a rerun or overlapping run can never
 //      process the same transaction twice.
@@ -755,7 +755,7 @@ async function sweepStuckShips() {
 // Production is computed in memory against a snapshot, then only the
 // *changes* are written, as deltas via atomic SQL functions. Previously every
 // factory owner's inventory was deleted and re-inserted on every run, which
-// could wipe inventories (docs/playtest-stability-plan.md D2).
+// could wipe inventories.
 
 async function runFactoryProcessing() {
   const errors = []

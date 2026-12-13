@@ -8,8 +8,6 @@ import ConfirmDialog from './ConfirmDialog'
  * Two sections: City Tags (list, create, edit, soft-delete, assignment management)
  * and Item Tags (read-only list derived from items).
  *
- * Validates: Requirements 11.1, 11.2, 11.3, 11.4, 11.5
- *
  * @param {{ token: string }} props
  */
 export default function TagsManager({ token }) {

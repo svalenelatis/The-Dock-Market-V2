@@ -8,8 +8,6 @@ const API_URL = import.meta.env.VITE_API_URL
  * Allows admins to create tags with custom goods/tag category effects,
  * assign them to cities (permanent or with expiry), and manage active assignments.
  *
- * Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.7
- *
  * @param {{ token: string }} props
  */
 export default function PriceOverrideSection({ token }) {

@@ -7,8 +7,6 @@ import ConfirmDialog from './ConfirmDialog'
  * Admin Items Manager component.
  * Lists all items (including soft-deleted), supports create, inline edit, and soft-delete.
  *
- * Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6
- *
  * @param {{ token: string }} props
  */
 export default function ItemsManager({ token }) {

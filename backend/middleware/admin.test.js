@@ -42,7 +42,7 @@ describe('adminMiddleware', () => {
     adminMiddleware = createAdminMiddleware(mockSupabase)
   })
 
-  describe('user not found in admin_users (Requirement 8.4)', () => {
+  describe('user not found in admin_users', () => {
     it('returns 403 when user is not in admin_users table (PGRST116)', async () => {
       mockSingle.mockResolvedValue({
         data: null,
@@ -60,7 +60,7 @@ describe('adminMiddleware', () => {
     })
   })
 
-  describe('valid admin roles (Requirement 8.2)', () => {
+  describe('valid admin roles', () => {
     it('calls next() and attaches adminRole when role is "admin"', async () => {
       mockSingle.mockResolvedValue({
         data: { role: 'admin' },
@@ -88,7 +88,7 @@ describe('adminMiddleware', () => {
     })
   })
 
-  describe('insufficient role (Requirement 8.4)', () => {
+  describe('insufficient role', () => {
     it('returns 403 when user has invalid role (e.g. "viewer")', async () => {
       mockSingle.mockResolvedValue({
         data: { role: 'viewer' },
@@ -116,7 +116,7 @@ describe('adminMiddleware', () => {
     })
   })
 
-  describe('database errors (Requirement 8.5)', () => {
+  describe('database errors', () => {
     it('returns 500 on non-PGRST116 database error', async () => {
       mockSingle.mockResolvedValue({
         data: null,

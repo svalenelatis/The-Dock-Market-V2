@@ -20,7 +20,7 @@ function renderModal(props = {}) {
 }
 
 describe('PriceModal', () => {
-  // Requirement 4.1 — city name as modal title
+  // city name as modal title
   it('renders city name as the modal title', () => {
     renderModal({ cityName: 'Starfall Harbor' })
     const heading = screen.getByRole('heading', { name: 'Starfall Harbor', hidden: true })
@@ -28,7 +28,7 @@ describe('PriceModal', () => {
     expect(heading.tagName).toBe('H2')
   })
 
-  // Requirement 4.9 — role="dialog" and aria-labelledby
+  // role="dialog" and aria-labelledby
   it('has role="dialog" attribute', () => {
     renderModal()
     const dialog = screen.getByRole('dialog', { hidden: true })
@@ -50,7 +50,7 @@ describe('PriceModal', () => {
     expect(dialog.getAttribute('aria-modal')).toBe('true')
   })
 
-  // Requirement 4.6 — close button click
+  // close button click
   it('calls onClose when close button is clicked', () => {
     const { onClose } = renderModal()
     const closeButton = screen.getByRole('button', { name: /close/i, hidden: true })
@@ -58,7 +58,7 @@ describe('PriceModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  // Requirement 4.7 — backdrop click closes modal
+  // backdrop click closes modal
   it('calls onClose when backdrop is clicked', () => {
     const onClose = vi.fn()
     const { container } = render(
@@ -80,21 +80,21 @@ describe('PriceModal', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  // Requirement 4.7 — Escape key closes modal
+  // Escape key closes modal
   it('calls onClose when Escape key is pressed', () => {
     const { onClose } = renderModal()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  // Requirement 4.10 — focus moves to close button on mount
+  // focus moves to close button on mount
   it('focuses the close button on mount', () => {
     renderModal()
     const closeButton = screen.getByRole('button', { name: /close/i, hidden: true })
     expect(document.activeElement).toBe(closeButton)
   })
 
-  // Requirement 4.10 — focus trapping
+  // focus trapping
   it('traps focus: Tab on last focusable element wraps to first', () => {
     renderModal()
     const dialog = screen.getByRole('dialog', { hidden: true })

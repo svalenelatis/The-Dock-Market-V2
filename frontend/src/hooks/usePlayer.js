@@ -7,9 +7,7 @@ import supabase from '../lib/supabase'
  * Re-fetches when the authenticated user changes.
  * Returns null data when no user is authenticated.
  *
- * @returns {{ data: import('../../schemas/typedefs').Player|null, loading: boolean, error: string|null, refetch: () => void }}
- *
- * Validates: Requirements 2.4, 2.5, 2.6, 2.7
+ * @returns {{ data: object|null, loading: boolean, error: string|null, refetch: () => void }}
  */
 export function usePlayer() {
   const { user } = useAuth()

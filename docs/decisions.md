@@ -1,0 +1,63 @@
+# Decisions
+
+Choices that look odd or are easy to undo by accident, with the reason for each. Add an entry when you make one.
+
+## In effect
+
+**The browser reads from Supabase and writes through the backend.** Reads stay simple and fast, and players can't change game data directly. *Cost:* every table needs correct read policies.
+
+**Plain JavaScript, no TypeScript.** The project was moved off Next.js and TypeScript to React + Vite and Express. *Cost:* mismatches between a form and its route aren't caught unless a test covers them.
+
+**`getClaims()` instead of `getUser()`.** Tokens are checked without a network call on each request. *Cost:* a revoked session keeps working until its token expires, about an hour.
+
+**Events and price overrides are city tags.** One mechanism covers city traits, random events and admin changes, so the market has one rule to apply.
+
+**Prices overshoot and settle.** It keeps prices moving instead of sliding straight to a target.
+
+**Partial purchases.** Prices can change while a ship is at sea, so it buys what the player can afford on arrival. Failing the trade would waste the trip.
+
+**An interrupted trade fails and is never retried.** Some of its effects may already be saved, and repeating it could pay a player twice.
+
+**A failed return trip doesn't schedule another.** That could loop forever. The ship is set to `READY` with its cargo aboard.
+
+**Items are identified by name** in inventories, recipes, trades and tag effects. Names are readable, and switching to IDs would be a large change for little gain. *Cost:* renaming an item breaks whatever refers to it.
+
+**Trips are home → city → home.** Trips with more stops are a future feature. `ships.current_city_id` is kept for them.
+
+**Player trades don't affect prices.** That comes with a later update to the market simulation.
+
+**Only admins create ships and factories.** Player purchases are the next feature, and will reuse the admin code.
+
+**Faster schedules and instant travel are for the playtest.** They let a short test cover many trips. The official pace is one game day per 24 real hours.
+
+**Placeholder columns and settings stay.** They are listed in [game-design.md](game-design.md#planned-not-working-yet).
+
+**`CLAUDE.md` is public.** It helps anyone who installs the game, and contains nothing private.
+
+**`seed.sql` is the source for starting data.** The original `dataObjects.json` is kept in [archive/](archive/) for reference. The two don't match exactly.
+
+## Agreed, not in the code yet
+
+Move each entry up when it is built.
+
+**One game clock.** Everything will run on a numbered game day, in the order market, trades, factories. The day length can be changed and defaults to 24 real hours. Game rules use day numbers only, so changing the length can't change the results.
+
+**Missed days are skipped after downtime.** Players couldn't act during them. One overdue day runs and the timer restarts.
+
+**Pausing stops the clock, not the players.** They can still queue trades.
+
+**A step interrupted mid-day isn't repeated.** It is flagged for an admin, for the same reason as interrupted trades.
+
+**Moving to day numbers clears trades and temporary tags.** Old dates have no matching day number, and the game isn't live. Ships return to port with their cargo.
+
+**The number of actions in a trade is limited by a setting.** It defaults to 10, and admins can change it.
+
+**Item names can't be changed.** To rename an item, retire it and create a new one.
+
+**Archived players can't act and their factories pause.** Ships already at sea finish their trips.
+
+**Cities are retired, not deleted.** Past trades refer to them.
+
+**Resetting the game keeps accounts** and sends everyone back through onboarding, so testers don't need to sign up again.
+
+**A failed audit log entry doesn't fail the action.** The change is already saved, so reporting a failure would be wrong.

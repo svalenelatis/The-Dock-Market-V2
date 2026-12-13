@@ -7,8 +7,7 @@ const log = createChildLogger('job-lock')
  * never run concurrently, whether started by cron or by an admin endpoint.
  *
  * Jobs queue behind each other in FIFO order. Overlapping jobs used to
- * overwrite each other's gold/inventory writes — see
- * docs/playtest-stability-plan.md (D1).
+ * overwrite each other's gold/inventory writes.
  *
  * Single-process only: this does not coordinate across multiple backend
  * instances. Transaction processing additionally claims rows in the database

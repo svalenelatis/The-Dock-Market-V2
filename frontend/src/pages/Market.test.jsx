@@ -26,7 +26,7 @@ describe('Market (Marketboard_Page)', () => {
     vi.clearAllMocks()
   })
 
-  describe('Loading state (Requirement 5.3)', () => {
+  describe('Loading state', () => {
     it('shows a loading indicator when mapConfig is loading', () => {
       useMapConfig.mockReturnValue({ data: null, loading: true, error: null, refetch: vi.fn() })
       useCities.mockReturnValue({ data: [], loading: false, error: null, refetch: vi.fn() })
@@ -58,7 +58,7 @@ describe('Market (Marketboard_Page)', () => {
     })
   })
 
-  describe('Error state with retry (Requirements 5.4, 5.5)', () => {
+  describe('Error state with retry', () => {
     it('shows error message when mapConfig fetch fails', () => {
       useMapConfig.mockReturnValue({ data: null, loading: false, error: 'Network error', refetch: vi.fn() })
       useCities.mockReturnValue({ data: [], loading: false, error: null, refetch: vi.fn() })
@@ -109,7 +109,7 @@ describe('Market (Marketboard_Page)', () => {
     })
   })
 
-  describe('No header/nav elements (Requirement 6.2)', () => {
+  describe('No header/nav elements', () => {
     it('does not render a header element', () => {
       useMapConfig.mockReturnValue({ data: { xMin: -5, xMax: 5, yMin: -5, yMax: 5 }, loading: false, error: null, refetch: vi.fn() })
       useCities.mockReturnValue({ data: [], loading: false, error: null, refetch: vi.fn() })
@@ -129,7 +129,7 @@ describe('Market (Marketboard_Page)', () => {
     })
   })
 
-  describe('Accessible without auth session (Requirement 6.3)', () => {
+  describe('Accessible without auth session', () => {
     it('renders content without any auth context or session', () => {
       useMapConfig.mockReturnValue({ data: { xMin: -5, xMax: 5, yMin: -5, yMax: 5 }, loading: false, error: null, refetch: vi.fn() })
       useCities.mockReturnValue({ data: [{ id: '1', name: 'TestCity', location: { x: 0, y: 0 } }], loading: false, error: null, refetch: vi.fn() })

@@ -12,8 +12,6 @@ import supabase from '../lib/supabase'
  * - Displays an error message if admin verification fails due to network/server error
  * - Renders children when the user has an 'admin' or 'super_admin' role
  *
- * Validates: Requirements 1.3, 1.4, 1.5, 1.6, 1.7
- *
  * @param {{ children: import('react').ReactNode }} props
  */
 export default function AdminRoute({ children }) {

@@ -14,8 +14,6 @@ import InlineValidationError from './InlineValidationError'
  * - Duplicate key error handling
  * - Preserve unsaved changes on network error
  *
- * Validates: Requirements 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8
- *
  * @param {{ token: string }} props
  */
 export default function ConfigurationTab({ token }) {

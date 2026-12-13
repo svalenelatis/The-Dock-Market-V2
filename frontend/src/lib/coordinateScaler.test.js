@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toPercent, isInBounds, isValidBounds } from './coordinateScaler'
+import { toPercent, isInBounds } from './coordinateScaler'
 
 describe('toPercent', () => {
   const config = { xMin: 0, xMax: 10, yMin: 0, yMax: 10 }
@@ -83,40 +83,5 @@ describe('isInBounds', () => {
 
   it('accepts floating-point coordinates within bounds', () => {
     expect(isInBounds({ x: 2.5, y: -3.7 }, config)).toBe(true)
-  })
-})
-
-describe('isValidBounds', () => {
-  it('returns true when xMin < xMax and yMin < yMax', () => {
-    expect(isValidBounds({ xMin: -5, xMax: 5, yMin: -5, yMax: 5 })).toBe(true)
-  })
-
-  it('returns false when xMin equals xMax', () => {
-    expect(isValidBounds({ xMin: 5, xMax: 5, yMin: -5, yMax: 5 })).toBe(false)
-  })
-
-  it('returns false when yMin equals yMax', () => {
-    expect(isValidBounds({ xMin: -5, xMax: 5, yMin: 5, yMax: 5 })).toBe(false)
-  })
-
-  it('returns false when xMin > xMax', () => {
-    expect(isValidBounds({ xMin: 10, xMax: 5, yMin: -5, yMax: 5 })).toBe(false)
-  })
-
-  it('returns false when yMin > yMax', () => {
-    expect(isValidBounds({ xMin: -5, xMax: 5, yMin: 10, yMax: 5 })).toBe(false)
-  })
-
-  it('returns false for null config', () => {
-    expect(isValidBounds(null)).toBe(false)
-  })
-
-  it('returns false for non-finite values', () => {
-    expect(isValidBounds({ xMin: -Infinity, xMax: 5, yMin: -5, yMax: 5 })).toBe(false)
-    expect(isValidBounds({ xMin: -5, xMax: NaN, yMin: -5, yMax: 5 })).toBe(false)
-  })
-
-  it('accepts floating-point bounds', () => {
-    expect(isValidBounds({ xMin: -0.5, xMax: 0.5, yMin: -100.1, yMax: 100.1 })).toBe(true)
   })
 })

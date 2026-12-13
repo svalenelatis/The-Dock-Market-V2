@@ -7,8 +7,6 @@ import supabase from '../lib/supabase'
  * with each city's entries sorted alphabetically by item name.
  *
  * @returns {{ data: Record<string, { itemName: string, price: number }[]>|null, loading: boolean, error: string|null, refetch: () => void }}
- *
- * Validates: Requirements 5.2, 4.2
  */
 export function usePriceSheets() {
   const [data, setData] = useState(null)

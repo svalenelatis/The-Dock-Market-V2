@@ -1,5 +1,5 @@
 /**
- * Admin helper utilities for player search, cargo checks, and config derivation.
+ * Admin helper utilities for player search and cargo checks.
  * All functions are pure — no side effects or external dependencies.
  */
 
@@ -52,21 +52,8 @@ function mergeInventoryQuantity(existingQty, addQty) {
   return existingQty + addQty
 }
 
-/**
- * Derives the appropriate input type for an admin config value.
- *
- * @param {*} value - The config value to inspect
- * @returns {'number' | 'boolean' | 'string'} The derived input type
- */
-function deriveConfigInputType(value) {
-  if (typeof value === 'number') return 'number'
-  if (typeof value === 'boolean') return 'boolean'
-  return 'string'
-}
-
 module.exports = {
   filterPlayersByEmail,
   checkCargoCapacity,
   mergeInventoryQuantity,
-  deriveConfigInputType,
 }

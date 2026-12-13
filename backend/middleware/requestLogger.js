@@ -1,6 +1,6 @@
 'use strict';
 
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID } = require('node:crypto');
 const { createChildLogger } = require('../lib/logger');
 
 const requestLoggerChild = createChildLogger('requestLogger');
@@ -13,7 +13,7 @@ function requestLogger(req, res, next) {
   try {
     let correlationId;
     try {
-      correlationId = uuidv4();
+      correlationId = randomUUID();
     } catch (e) {
       correlationId = 'unknown-' + Date.now();
     }

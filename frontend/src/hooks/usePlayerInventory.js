@@ -8,8 +8,6 @@ import supabase from '../lib/supabase'
  * Returns null data when no user is authenticated.
  *
  * @returns {{ data: Array|null, loading: boolean, error: string|null, refetch: () => void }}
- *
- * Validates: Requirements 2.4, 2.5, 2.6, 2.7
  */
 export function usePlayerInventory() {
   const { user } = useAuth()

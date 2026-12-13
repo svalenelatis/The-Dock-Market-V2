@@ -23,7 +23,7 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 ### Backend
 - **Express.js** REST API
 - Admin-protected routes for game management
-- Daily update handler for market simulation, transaction resolution, and factory production
+- Background jobs for market simulation, trade settlement, and factory production
 - In-process **node-cron** scheduler; schedules are stored in the `configurations` table
 - Structured logging with **Pino**
 - Hosted on **Railway**
@@ -35,10 +35,10 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 
 ## Game Systems
 
-- **Dynamic Market** — Prices fluctuate daily via a PID-style simulation algorithm influenced by city tags, supply/demand, and random events
-- **Trading** — Buy and sell 18+ item types across 14+ cities with travel time between ports
-- **Ships** — Multiple ships with different speeds and cargo capacities
-- **Factories** — Production facilities that consume inputs and generate outputs each day
+- **Dynamic Market** — Prices move toward targets set by each city's traits and random events
+- **Trading** — Buy and sell 18 goods across 14 cities with ships that sail out and back
+- **Ships** — Ships have their own speed and cargo capacity. Players start with one, and admins can grant more.
+- **Factories** — Production facilities that turn inputs into outputs on a schedule
 - **Random Events** — Temporary city tags that shake up local market conditions
 
 ## Project Structure
@@ -51,17 +51,16 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 │   ├── utils/         Validators, calculations, constants
 │   └── lib/           Supabase client, logger, lifecycle, cron scheduler
 ├── supabase/          Migrations and seed data
-├── docs/              Architecture and implementation docs
-├── CLAUDE.md          Developer/agent guide: conventions, gotchas, current state
-└── dataObjects.json   Static game data (cities, items, tags, events)
+├── docs/              Game design, architecture, decisions and backlog
+└── CLAUDE.md          Developer/agent guide: commands, conventions, gotchas
 ```
 
-New to the codebase? Start with [CLAUDE.md](CLAUDE.md), then [docs/](docs/).
+New to the codebase? Start with [docs/game-design.md](docs/game-design.md), then [docs/architecture.md](docs/architecture.md).
 
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 20 or later (tested on 22)
 - A Supabase project (free tier works)
 
 ### Setup
@@ -124,7 +123,7 @@ cd frontend && npm test
 |---------|----------|-------|
 | Frontend | Vercel | Connect repo, set root to `frontend/` |
 | Backend | Railway | Connect repo, set root to `backend/` |
-| Database | Supabase | Free tier, apply migrations |
+| Database | Supabase | Free tier. Apply `supabase/migrations/`, then `supabase/seed.sql` |
 
 ## License
 

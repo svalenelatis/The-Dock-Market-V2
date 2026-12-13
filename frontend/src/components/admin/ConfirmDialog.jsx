@@ -2,8 +2,6 @@
  * Reusable confirmation dialog modal.
  * Used for destructive actions: player delete, ship delete, inventory delete, factory delete.
  *
- * Requirements: 3.6, 5.3, 6.4, 7.5
- *
  * @param {{
  *   isOpen: boolean,
  *   title: string,

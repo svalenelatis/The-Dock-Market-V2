@@ -3,7 +3,6 @@ import { usePlayer, usePlayerInventory, useShips } from '../hooks/usePlayerData'
 /**
  * Player dashboard showing gold, ships, and inventory.
  * Reads player data from Supabase using the authenticated session JWT.
- * Validates: Requirements 5.1, 5.2, 5.3
  */
 export default function Dashboard() {
   const { data: player, loading: playerLoading, error: playerError } = usePlayer()

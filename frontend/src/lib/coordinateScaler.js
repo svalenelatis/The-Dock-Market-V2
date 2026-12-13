@@ -2,7 +2,7 @@
  * Coordinate Scaler utility module.
  *
  * Converts map coordinates to CSS percentage positions using a linear formula,
- * checks if coordinates fall within configured bounds, and validates bounds config.
+ * and checks if coordinates fall within configured bounds.
  *
  * Uses `bottom` (not `top`) because yMin maps to the bottom of the container
  * and yMax maps to the top (standard Cartesian orientation).
@@ -44,28 +44,4 @@ export function isInBounds(coords, config) {
     coords.y >= config.yMin &&
     coords.y <= config.yMax
   )
-}
-
-/**
- * Validates that a map bounds configuration is valid.
- * Returns true if and only if xMin < xMax AND yMin < yMax.
- *
- * @param {{ xMin: number, xMax: number, yMin: number, yMax: number }} config - Map bounds config
- * @returns {boolean} True if bounds are valid
- */
-export function isValidBounds(config) {
-  if (config == null) return false
-  if (
-    typeof config.xMin !== 'number' ||
-    typeof config.xMax !== 'number' ||
-    typeof config.yMin !== 'number' ||
-    typeof config.yMax !== 'number'
-  ) {
-    return false
-  }
-  if (!isFinite(config.xMin) || !isFinite(config.xMax) || !isFinite(config.yMin) || !isFinite(config.yMax)) {
-    return false
-  }
-
-  return config.xMin < config.xMax && config.yMin < config.yMax
 }

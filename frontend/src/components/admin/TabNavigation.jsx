@@ -5,8 +5,6 @@
  * - tabs: array of { id: string, label: string }
  * - activeTab: string (the currently active tab id)
  * - onTabChange: function(tabId) called when a tab is clicked
- *
- * Validates: Requirements 1.1, 1.2
  */
 export default function TabNavigation({ tabs, activeTab, onTabChange }) {
   return (

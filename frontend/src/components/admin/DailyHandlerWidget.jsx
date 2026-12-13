@@ -8,8 +8,6 @@ const API_URL = import.meta.env.VITE_API_URL
  * Shows a loading spinner on the triggered button, disables all buttons during a run,
  * and displays results or errors upon completion.
  *
- * Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.6
- *
  * @param {{ token: string }} props
  */
 export default function DailyHandlerWidget({ token }) {

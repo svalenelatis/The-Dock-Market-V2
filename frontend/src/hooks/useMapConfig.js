@@ -9,8 +9,6 @@ const DEFAULT_CONFIG = { xMin: -5, xMax: 5, yMin: -5, yMax: 5 }
  * if no row exists.
  *
  * @returns {{ data: { xMin: number, xMax: number, yMin: number, yMax: number }|null, loading: boolean, error: string|null, refetch: () => void }}
- *
- * Validates: Requirements 7.1, 7.2
  */
 export function useMapConfig() {
   const [data, setData] = useState(null)

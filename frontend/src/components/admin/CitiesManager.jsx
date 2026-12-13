@@ -7,8 +7,6 @@ import ConfirmDialog from './ConfirmDialog'
  * Admin Cities Manager component.
  * Lists all cities sorted alphabetically, supports create, inline edit, and soft-delete.
  *
- * Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7
- *
  * @param {{ token: string }} props
  */
 export default function CitiesManager({ token }) {

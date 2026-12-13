@@ -4,8 +4,7 @@ import { createAuthMiddleware } from './auth.js'
 
 /**
  * Feature: express-react-migration
- * Property 2: Invalid Authorization header formats are always rejected
- * Validates: Requirements 7.1, 7.3
+ * Invalid Authorization header formats are always rejected
  */
 
 /**
@@ -41,14 +40,12 @@ function createMockClientFactory(getClaimsFn) {
   })
 }
 
-describe('Property 2: Invalid Authorization header formats are always rejected', () => {
+describe('Invalid Authorization header formats are always rejected', () => {
   /**
    * Test 1: Invalid headers are always rejected with 401
    *
    * For any string that does NOT match "Bearer <non-empty-non-whitespace>",
    * the middleware SHALL classify it as invalid and return 401.
-   *
-   * **Validates: Requirements 7.1, 7.3**
    */
   it('rejects all strings that do not match "Bearer <non-empty-non-whitespace>" pattern', async () => {
     const mockGetClaims = vi.fn()
@@ -98,8 +95,6 @@ describe('Property 2: Invalid Authorization header formats are always rejected',
    *
    * For any string matching "Bearer " followed by one or more non-whitespace characters,
    * extraction SHALL succeed and getClaims is called with the token.
-   *
-   * **Validates: Requirements 7.1, 7.3**
    */
   it('extracts token and calls getClaims for all valid "Bearer <token>" headers', async () => {
     const mockGetClaims = vi.fn().mockResolvedValue({

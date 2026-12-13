@@ -10,11 +10,11 @@ const router = Router()
 router.use(authMiddleware)
 
 // --- GET /api/transactions/travel-time ---
-// Requirement 10: Travel Time Preview Route
+// Travel Time Preview Route
 router.get('/travel-time', async (req, res) => {
   const { shipId, targetCityId } = req.query
 
-  // Requirement 10.2: Validate required query parameters
+  // Validate required query parameters
   if (!shipId && !targetCityId) {
     req.log.warn({ field: 'shipId, targetCityId', reason: 'both missing' }, 'Validation failed')
     return res.status(400).json({ error: 'Query parameters shipId and targetCityId are required' })
@@ -31,7 +31,7 @@ router.get('/travel-time', async (req, res) => {
   try {
     req.log.info({ operation: 'getTravelTime' }, 'Getting travel time preview')
 
-    // Requirement 10.3: Look up the ship (get player_id and speed)
+    // Look up the ship (get player_id and speed)
     const { data: ship, error: shipError } = await supabase
       .from('ships')
       .select('id, player_id, speed')
@@ -45,7 +45,7 @@ router.get('/travel-time', async (req, res) => {
       return res.status(404).json({ error: 'Ship not found' })
     }
 
-    // Requirement 10.3: Look up the player's home port
+    // Look up the player's home port
     const { data: player, error: playerError } = await supabase
       .from('players')
       .select('home_port_id')
@@ -59,7 +59,7 @@ router.get('/travel-time', async (req, res) => {
       return res.status(404).json({ error: 'Player not found' })
     }
 
-    // Requirement 10.3: Get home port city coordinates
+    // Get home port city coordinates
     const { data: homeCity, error: homeCityError } = await supabase
       .from('cities')
       .select('id, location')
@@ -73,7 +73,7 @@ router.get('/travel-time', async (req, res) => {
       return res.status(404).json({ error: 'Home port city not found' })
     }
 
-    // Requirement 10.6: Get target city coordinates
+    // Get target city coordinates
     const { data: targetCity, error: targetCityError } = await supabase
       .from('cities')
       .select('id, location')
@@ -87,7 +87,7 @@ router.get('/travel-time', async (req, res) => {
       return res.status(404).json({ error: 'Target city not found' })
     }
 
-    // Requirement 10.4: Calculate travel time
+    // Calculate travel time
     const days = calculateTravelTime(
       homeCity.location.x,
       homeCity.location.y,
@@ -96,14 +96,14 @@ router.get('/travel-time', async (req, res) => {
       ship.speed
     )
 
-    // Requirement 10.5: Calculate arrival date (YYYY-MM-DD)
+    // Calculate arrival date (YYYY-MM-DD)
     const today = new Date()
     const arrival = new Date(today)
     arrival.setDate(arrival.getDate() + days)
     // Use local date to stay consistent with the daily handler's date comparison
     const arrivalDate = `${arrival.getFullYear()}-${String(arrival.getMonth() + 1).padStart(2, '0')}-${String(arrival.getDate()).padStart(2, '0')}`
 
-    // Requirement 10.1 & 10.5: Return travel time and arrival date
+    // Return travel time and arrival date
     req.log.info({ operation: 'getTravelTime', result: { days, arrivalDate } }, 'Travel time calculated')
     return res.status(200).json({ days, arrivalDate })
   } catch (err) {

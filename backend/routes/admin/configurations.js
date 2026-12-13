@@ -99,7 +99,7 @@ router.put('/:key', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Write audit log with previous and new value — return 500 if it fails (Requirement 14.5)
+    // Write audit log with previous and new value — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'UPDATE', 'configuration', key, {
       previous_value: existing.value,
       new_value: value,
@@ -168,7 +168,7 @@ router.post('/', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Write audit log — return 500 if it fails (Requirement 14.5)
+    // Write audit log — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'CREATE', 'configuration', key, { value })
     const { error: auditError } = await supabase.from('admin_audit_log').insert(auditRecord)
 

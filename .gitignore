@@ -28,6 +28,3 @@ Thumbs.db
 
 # Supabase temporary
 supabase/.temp
-
-# Internal Specs
-CLAUDE.md

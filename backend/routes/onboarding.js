@@ -17,8 +17,9 @@ router.use(authMiddleware)
  *   - ship_name (string): The name the player chose for their first ship
  *
  * Creates:
- *   - 1 ship: named by player, cargo 15, speed 1, docked at home port
- *   - 1 Grain Factory: produces 2 grain per day, no input requirements
+ *   - 1 ship, named by the player and docked at home port
+ *   - 1 factory with a random output
+ *   Both come from the starting_player_state configuration.
  *   - Marks player as onboarding_complete = true
  *
  * Returns 200 with the created ship and factory data.

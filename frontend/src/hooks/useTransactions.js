@@ -9,9 +9,7 @@ import supabase from '../lib/supabase'
  * Returns null data when no user is authenticated.
  *
  * @param {{ limit?: number }} [options] - Optional configuration
- * @returns {{ data: import('../../schemas/typedefs').Transaction[]|null, loading: boolean, error: string|null, refetch: () => void }}
- *
- * Validates: Requirements 2.4, 2.5, 2.6, 2.7
+ * @returns {{ data: object[]|null, loading: boolean, error: string|null, refetch: () => void }}
  */
 export function useTransactions(options = {}) {
   const { limit = 50 } = options

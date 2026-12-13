@@ -5,7 +5,6 @@ import { useAuth } from '../contexts/AuthContext'
 /**
  * Authentication page with sign in / sign up toggle.
  * Redirects to /dashboard if user is already authenticated.
- * Validates: Requirements 3.8, 4.5
  */
 export default function Auth() {
   const { user, session, loading, signIn, signUp } = useAuth()

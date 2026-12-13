@@ -1,4 +1,4 @@
--- Seed script to populate initial game data from dataObjects.json
+-- Initial game data. This file is the source for the starting cities, items and tags.
 
 -- Insert items with proper PostgreSQL array syntax for tags
 INSERT INTO items (name, base_price, components, tags) VALUES

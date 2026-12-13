@@ -5,14 +5,10 @@ import ConfirmDialog from './ConfirmDialog'
 import InlineValidationError from './InlineValidationError'
 import ShipInventoryInline from './ShipInventoryInline'
 
-const API_URL = import.meta.env.VITE_API_URL
-
 /**
  * Player detail panel showing full player state and management controls.
  * Displays gold, home port, ships (with expandable inventory), factories, and player inventory.
  * Provides editable gold field, home port dropdown, archive/unarchive, and delete actions.
- *
- * Validates: Requirements 2.3, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8
  *
  * @param {{
  *   player: { id: string, email: string, gold: number, home_port_id: string, archived: boolean, home_port: { id: string, name: string }, ships: Array, factories: Array, inventory: Array },

@@ -10,8 +10,6 @@ import PriceModal from '../components/market/PriceModal'
  * a price modal for that city.
  *
  * Public page — no auth required. Renders inside Layout (no header/nav).
- *
- * Validates: Requirements 1.1, 2.5, 2.7, 3.1, 5.1, 5.2, 5.3, 5.4, 5.5, 6.1, 6.2, 6.3
  */
 export default function Market() {
   const { data: mapConfig, loading: mapConfigLoading, error: mapConfigError, refetch: refetchMapConfig } = useMapConfig()
@@ -49,7 +47,7 @@ export default function Market() {
     )
   }
 
-  // Error state — treat partial failure as full error (Requirement 5.5)
+  // Error state — treat partial failure as full error
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] px-4">

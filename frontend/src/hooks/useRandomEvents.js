@@ -5,7 +5,7 @@ import supabase from '../lib/supabase'
  * Fetches all active temporary (event) tag assignments from Supabase.
  * No authentication required — public market data.
  *
- * @returns {{ data: import('../../schemas/typedefs').CityTagAssignment[]|null, loading: boolean, error: string|null, refetch: () => void }}
+ * @returns {{ data: object[]|null, loading: boolean, error: string|null, refetch: () => void }}
  */
 export function useRandomEvents() {
   const [data, setData] = useState(null)

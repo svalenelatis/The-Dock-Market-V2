@@ -19,9 +19,7 @@ import Admin from './pages/Admin'
  * Navigation architecture:
  *   - Landing, Auth, and VerifyEmail are standalone (no nav bar).
  *   - All other pages use the Layout wrapper which renders the shared NavBar.
- *   - See .kiro/steering/navigation.md for the full pattern.
- *
- * Validates: Requirements 1.5, 4.1, 4.4, 4.5
+ *   - See docs/architecture.md (Frontend pages) for the full pattern.
  */
 const router = createBrowserRouter([
   // Standalone pages (no shared nav)

@@ -5,9 +5,7 @@ import supabase from '../lib/supabase'
  * Fetches all cities from Supabase using the anon key (public data).
  * No authentication required.
  *
- * @returns {{ data: import('../../schemas/typedefs').City[]|null, loading: boolean, error: string|null, refetch: () => void }}
- *
- * Validates: Requirements 2.3, 2.5, 2.6
+ * @returns {{ data: object[]|null, loading: boolean, error: string|null, refetch: () => void }}
  */
 export function useCities() {
   const [data, setData] = useState(null)

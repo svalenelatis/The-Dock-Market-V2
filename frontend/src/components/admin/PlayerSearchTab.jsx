@@ -7,8 +7,6 @@ import PlayerDetailPanel from './PlayerDetailPanel'
  * Player search tab for the admin panel.
  * Provides text search (2+ chars), dropdown results (max 10),
  * toggle for including archived players, and loads full player details on select.
- *
- * Validates: Requirements 2.1, 2.2, 2.3, 2.4, 2.7
  */
 export default function PlayerSearchTab() {
   const { session } = useAuth()

@@ -13,8 +13,6 @@ const API_URL = import.meta.env.VITE_API_URL
  * - isExpanded: boolean — whether this ship's inventory is visible
  * - onToggle: () => void — called when the ship header is clicked
  * - token: string — auth token for API calls
- *
- * Validates: Requirements 2.6, 5.4, 5.7
  */
 export default function ShipInventoryInline({ ship, isExpanded, onToggle, token }) {
   const [inventory, setInventory] = useState([])

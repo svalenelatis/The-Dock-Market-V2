@@ -14,8 +14,6 @@
  * - useTransactions: Current player's transaction history
  *
  * All hooks return: { data, loading, error, refetch }
- *
- * Validates: Requirements 2.3, 2.4, 2.5, 2.6, 2.7
  */
 
 // Public data hooks

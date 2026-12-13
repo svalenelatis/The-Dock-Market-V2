@@ -65,7 +65,7 @@ router.post('/', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Write audit log — return 500 if it fails (Requirement 14.5)
+    // Write audit log — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'CREATE', 'factory', data.id, factoryData)
     const { error: auditError } = await supabase.from('admin_audit_log').insert(auditRecord)
 
@@ -127,7 +127,7 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Factory not found' })
     }
 
-    // Write audit log — return 500 if it fails (Requirement 14.5)
+    // Write audit log — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'UPDATE', 'factory', id, updateData)
     const { error: auditError } = await supabase.from('admin_audit_log').insert(auditRecord)
 
@@ -179,7 +179,7 @@ router.delete('/:id', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Write audit log — return 500 if it fails (Requirement 14.5)
+    // Write audit log — return 500 if it fails
     const auditRecord = buildAuditRecord(req.userId, 'DELETE', 'factory', id, { factory_type: factory.factory_type, player_id: factory.player_id })
     const { error: auditError } = await supabase.from('admin_audit_log').insert(auditRecord)
 

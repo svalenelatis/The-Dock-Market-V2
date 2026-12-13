@@ -10,7 +10,7 @@ const router = Router()
 router.use(adminAuth)
 
 // --- GET /api/admin/city-tags ---
-// Requirement 13.1: Returns all city tags ordered by name
+// Returns all city tags ordered by name
 router.get('/', async (req, res) => {
   try {
     req.log.info({ module: 'admin', operation: 'listCityTags' }, 'Listing city tags')
@@ -34,21 +34,21 @@ router.get('/', async (req, res) => {
 })
 
 // --- POST /api/admin/city-tags ---
-// Requirement 13.2: Validates, sanitizes, inserts, and logs audit trail
+// Validates, sanitizes, inserts, and logs audit trail
 router.post('/', async (req, res) => {
   try {
     req.log.info({ module: 'admin', operation: 'createCityTag' }, 'Creating city tag')
 
     const body = req.body
 
-    // Requirement 13.2 & 13.5: Validate payload
+    // Validate payload
     const { isValid, errors } = validateCityTag(body)
     if (!isValid) {
       req.log.warn({ module: 'admin', operation: 'createCityTag', field: 'body', reason: errors.join(', ') }, 'Validation failed')
       return res.status(400).json({ errors })
     }
 
-    // Requirement 13.2: Sanitize name and description
+    // Sanitize name and description
     const sanitizedData = {
       ...body,
       name: sanitizeString(body.name),
@@ -67,7 +67,7 @@ router.post('/', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Requirement 13.6: Audit logging
+    // Audit logging
     const auditRecord = buildAuditRecord(req.userId, 'CREATE', 'city_tag', data.id, sanitizedData)
     await supabase.from('admin_audit_log').insert(auditRecord)
 
@@ -80,7 +80,7 @@ router.post('/', async (req, res) => {
 })
 
 // --- PUT /api/admin/city-tags/:id ---
-// Requirement 13.3: Validates merged result, sanitizes, updates, logs audit trail
+// Validates merged result, sanitizes, updates, logs audit trail
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params
@@ -94,7 +94,7 @@ router.put('/:id', async (req, res) => {
       .eq('id', id)
       .single()
 
-    // Requirement 13.7: Non-existent ID returns 404
+    // Non-existent ID returns 404
     if (fetchError || !existing) {
       return res.status(404).json({ error: 'City tag not found' })
     }
@@ -102,14 +102,14 @@ router.put('/:id', async (req, res) => {
     // Merge existing data with update payload for validation
     const merged = { ...existing, ...body }
 
-    // Requirement 13.3 & 13.5: Validate merged result
+    // Validate merged result
     const { isValid, errors } = validateCityTag(merged)
     if (!isValid) {
       req.log.warn({ module: 'admin', operation: 'updateCityTag', field: 'body', reason: errors.join(', ') }, 'Validation failed')
       return res.status(400).json({ errors })
     }
 
-    // Requirement 13.3: Sanitize name and description
+    // Sanitize name and description
     const sanitizedData = {
       ...body,
     }
@@ -133,7 +133,7 @@ router.put('/:id', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Requirement 13.6: Audit logging
+    // Audit logging
     const auditRecord = buildAuditRecord(req.userId, 'UPDATE', 'city_tag', id, sanitizedData)
     await supabase.from('admin_audit_log').insert(auditRecord)
 
@@ -146,7 +146,7 @@ router.put('/:id', async (req, res) => {
 })
 
 // --- DELETE /api/admin/city-tags/:id ---
-// Requirement 13.4: Soft-deletes by setting active=false
+// Soft-deletes by setting active=false
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params
@@ -159,12 +159,12 @@ router.delete('/:id', async (req, res) => {
       .eq('id', id)
       .single()
 
-    // Requirement 13.7: Non-existent ID returns 404
+    // Non-existent ID returns 404
     if (fetchError || !existing) {
       return res.status(404).json({ error: 'City tag not found' })
     }
 
-    // Requirement 13.4: Soft-delete (set active=false)
+    // Soft-delete (set active=false)
     const { error } = await supabase
       .from('city_tags')
       .update({ active: false })
@@ -175,7 +175,7 @@ router.delete('/:id', async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' })
     }
 
-    // Requirement 13.6: Audit logging
+    // Audit logging
     const auditRecord = buildAuditRecord(req.userId, 'DELETE', 'city_tag', id, { active: false })
     await supabase.from('admin_audit_log').insert(auditRecord)
 

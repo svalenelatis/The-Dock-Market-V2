@@ -13,8 +13,6 @@ const SUB_TABS = [
  * Game Objects tab container with sub-navigation for Items, Cities, and Tags.
  * Renders the selected section's manager component below the sub-nav.
  *
- * Validates: Requirements 9.1, 10.1, 11.1
- *
  * @param {{ token: string }} props
  */
 export default function GameObjectsTab({ token }) {
