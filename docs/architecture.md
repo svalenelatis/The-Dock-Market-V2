@@ -72,7 +72,7 @@ The service role key must never reach the frontend.
 
 - **Anyone can read:** cities (except their size), items, city tags (except their effects) and assignments, price sheets, map bounds, configurations and the game clock.
 - **Players can read their own:** player record, ships, inventories, trades and factories.
-- **The browser can't write to any game table,** even for admins. Migrations 005, 015 and 021 removed the old write policies. Don't add any.
+- **The browser can't write to any game table,** even for admins. Migrations 005, 015 and 021 removed the old write policies, and migration 027 removed the write grants, including for tables made later. Don't add either.
 
 ## Game days
 

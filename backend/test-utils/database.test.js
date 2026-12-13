@@ -323,6 +323,19 @@ describe('create_player', () => {
   })
 })
 
+describe('browser roles', () => {
+  it('can only read, in every table and column, now and in tables made later', async () => {
+    await db.exec('CREATE TABLE public.later_table (id INT)')
+    const grants = await rows(`
+      SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants
+       WHERE table_schema = 'public' AND grantee IN ('anon', 'authenticated') AND privilege_type <> 'SELECT'
+      UNION
+      SELECT table_name, grantee, privilege_type FROM information_schema.column_privileges
+       WHERE table_schema = 'public' AND grantee IN ('anon', 'authenticated') AND privilege_type <> 'SELECT'`)
+    expect(grants).toEqual([])
+  })
+})
+
 describe('functions', () => {
   it('all set their search_path, as the Supabase linter asks', async () => {
     expect(await rows(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
