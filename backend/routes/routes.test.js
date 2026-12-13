@@ -42,6 +42,7 @@ beforeEach(() => {
     transactions: [],
     configurations: [{ key: 'max_trade_actions', value: 10 }],
     city_tags: [],
+      game_clock: [{ current_day: 4, day_length_minutes: 60, next_day_at: '2999-01-01T00:00:00Z', seconds_left: null }],
     city_tag_assignments: [],
   })
   supabase.from = fake.client.from
@@ -110,7 +111,7 @@ describe('admin routes', () => {
       expect((await call('p1', 'GET', `/admin/${path}`)).status, path).toBe(403)
     }
     expect((await call('p1', 'POST', '/admin/ships', ship)).status).toBe(403)
-    expect((await call('p1', 'POST', '/admin/daily-update')).status).toBe(403)
+    expect((await call('p1', 'POST', '/admin/clock/run-day')).status).toBe(403)
     expect((await call('admin', 'GET', '/admin/users')).status).toBe(403) // super admins only
   })
 
@@ -167,11 +168,18 @@ describe('admin routes', () => {
     expect(fake.tables().city_tags[0]).toMatchObject({ id: 't1', name: 'Harbor', active: true })
   })
 
-  it('report partial failure when running the daily update', async () => {
-    fake.failTable('select', 'factories')
-    const res = await call('admin', 'POST', '/admin/daily-update')
-    expect(res).toMatchObject({ status: 207, body: { success: false, transactions: { processed: 0 }, factories: null } })
-    expect(res.body.errors).toHaveLength(1)
-    expect(audits()).toMatchObject([{ entity_type: 'daily_update', entity_id: 'manual' }])
+  it('run the next day once, however often it is asked', async () => {
+    const [first, second] = await Promise.all([1, 2].map(() => call('admin', 'POST', '/admin/clock/run-day', { day: 4 })))
+    expect(first).toMatchObject({ status: 200, body: { clock: { current_day: 5 }, steps: [{ step: 'market', status: 'done' }, { step: 'trades' }, { step: 'factories' }] } })
+    expect(second.status).toBe(400)
+    expect((await call('admin', 'POST', '/admin/clock/run-day', {})).status).toBe(400)
+    expect(audits()).toMatchObject([{ entity_type: 'game_day', entity_id: '5' }])
+    expect((await call('admin', 'GET', '/admin/clock')).body).toMatchObject({ clock: { current_day: 5 }, steps: [{}, {}, {}] })
+  })
+
+  it('only accept a sensible day length', async () => {
+    for (const minutes of [0, 1.5, '60', 43201, undefined]) {
+      expect((await call('admin', 'PUT', '/admin/clock/day-length', { minutes })).status).toBe(400)
+    }
   })
 })

@@ -54,7 +54,7 @@ export default function TagsManager({ token }) {
     city_id: '',
     tag_id: '',
     is_permanent: true,
-    expires_at: '',
+    days: '',
   })
   const [assignErrors, setAssignErrors] = useState({})
   const [assigning, setAssigning] = useState(false)
@@ -294,14 +294,9 @@ export default function TagsManager({ token }) {
       errors.tag_id = 'Tag is required'
     }
     if (!assignForm.is_permanent) {
-      if (!assignForm.expires_at) {
-        errors.expires_at = 'Expiry date is required for temporary assignments'
-      } else {
-        const expiryDate = new Date(assignForm.expires_at)
-        const minDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
-        if (expiryDate < minDate) {
-          errors.expires_at = 'Expiry must be at least 1 day in the future'
-        }
+      const days = Number(assignForm.days)
+      if (!Number.isInteger(days) || days < 1) {
+        errors.days = 'Enter a whole number of game days, at least 1'
       }
     }
     return errors
@@ -323,8 +318,8 @@ export default function TagsManager({ token }) {
       is_permanent: assignForm.is_permanent,
     }
 
-    if (!assignForm.is_permanent && assignForm.expires_at) {
-      body.expires_at = new Date(assignForm.expires_at).toISOString()
+    if (!assignForm.is_permanent) {
+      body.days = Number(assignForm.days)
     }
 
     setAssigning(true)
@@ -335,7 +330,7 @@ export default function TagsManager({ token }) {
         token,
       })
       setAssignments(prev => [...prev, newAssignment])
-      setAssignForm({ city_id: '', tag_id: '', is_permanent: true, expires_at: '' })
+      setAssignForm({ city_id: '', tag_id: '', is_permanent: true, days: '' })
       setShowAssignForm(false)
     } catch (err) {
       setAssignErrors({ _general: err.message })
@@ -713,17 +708,18 @@ export default function TagsManager({ token }) {
             {!assignForm.is_permanent && (
               <div>
                 <label htmlFor="assign-expiry" className="block text-sm font-medium text-gray-600 mb-1">
-                  Expiry Date
+                  Lasts (game days)
                 </label>
                 <input
                   id="assign-expiry"
-                  type="datetime-local"
-                  value={assignForm.expires_at}
-                  onChange={e => setAssignForm(f => ({ ...f, expires_at: e.target.value }))}
+                  type="number"
+                  min={1}
+                  value={assignForm.days}
+                  onChange={e => setAssignForm(f => ({ ...f, days: e.target.value }))}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   disabled={assigning}
                 />
-                <InlineValidationError error={assignErrors.expires_at} />
+                <InlineValidationError error={assignErrors.days} />
               </div>
             )}
 
@@ -774,7 +770,7 @@ export default function TagsManager({ token }) {
                         )}
                       </td>
                       <td className="px-3 py-2 text-xs">
-                        {a.expires_at ? new Date(a.expires_at).toLocaleString() : '—'}
+                        {a.expires_on_day ? `After day ${a.expires_on_day}` : '—'}
                       </td>
                       <td className="px-3 py-2">
                         <button

@@ -31,7 +31,7 @@ function useSeed(data) {
 /** An assignment row with its tag embedded, as Supabase returns it. */
 function assignment(effects, extra = {}, tag = {}) {
   return {
-    id: 'a1', city_id: 'c1', tag_id: 't1', active: true, is_permanent: true, expires_at: null,
+    id: 'a1', city_id: 'c1', tag_id: 't1', active: true, is_permanent: true, expires_on_day: null,
     city_tags: { id: 't1', name: 'Tag', active: true, effects, ...tag },
     ...extra,
   }
@@ -50,7 +50,7 @@ afterEach(() => {
 describe('prices', () => {
   it('moves a price toward its target', async () => {
     useSeed(seed())
-    const result = await runMarketUpdate()
+    const result = await runMarketUpdate(10)
     // target 11, error 1: 10 + 0.3 + 0.2
     expect(sheet()).toMatchObject({ price: 10.5, integral: 0.2, demand_setpoint: 1 })
     expect(result).toMatchObject({ itemsUpdated: 1, tagsRemoved: 0, tagsAdded: 0 })
@@ -60,7 +60,7 @@ describe('prices', () => {
     useSeed(seed())
     let highest = 0
     for (let i = 0; i < 150; i++) {
-      await runMarketUpdate()
+      await runMarketUpdate(10)
       highest = Math.max(highest, sheet().price)
     }
     expect(highest).toBeGreaterThan(11)
@@ -69,13 +69,13 @@ describe('prices', () => {
 
   it('adds item and category effects together', async () => {
     useSeed(seed({ city_tag_assignments: [assignment({ goods: { Grain: 1 }, tags: { Food: 0.5, 'Luxury Goods': 5 } })] }))
-    await runMarketUpdate()
+    await runMarketUpdate(10)
     expect(sheet().demand_setpoint).toBe(2.5)
   })
 
   it('never lets demand or price fall to zero', async () => {
     useSeed(seed({ city_tag_assignments: [assignment({ goods: { Grain: -10 }, tags: {} })] }))
-    for (let i = 0; i < 20; i++) await runMarketUpdate()
+    for (let i = 0; i < 20; i++) await runMarketUpdate(10)
     expect(sheet().demand_setpoint).toBe(0.1)
     expect(sheet().price).toBeGreaterThanOrEqual(0.01)
   })
@@ -83,13 +83,13 @@ describe('prices', () => {
   it('keeps random movement within the city volatility', async () => {
     useSeed(seed({ cities: [{ id: 'c1', name: 'Katu', volatility: 0.5 }] }))
     Math.random.mockReturnValue(1)
-    await runMarketUpdate()
+    await runMarketUpdate(10)
     expect(sheet().price).toBeCloseTo(10.5 * 1.05, 2)
   })
 
   it('does not move the price of a retired item', async () => {
     useSeed(seed({ items: [{ ...GRAIN, active: false }] }))
-    await runMarketUpdate()
+    await runMarketUpdate(10)
     expect(sheet().price).toBe(10)
   })
 })
@@ -97,7 +97,7 @@ describe('prices', () => {
 describe('deleted tags', () => {
   it('have no effect on prices', async () => {
     useSeed(seed({ city_tag_assignments: [assignment({ goods: { Grain: 5 }, tags: {} }, {}, { active: false })] }))
-    await runMarketUpdate()
+    await runMarketUpdate(10)
     expect(sheet().demand_setpoint).toBe(1)
   })
 })
@@ -106,12 +106,12 @@ describe('temporary tags', () => {
   it('removes expired ones and keeps the rest', async () => {
     useSeed(seed({
       city_tag_assignments: [
-        assignment({}, { id: 'old', is_permanent: false, expires_at: '2000-01-01' }),
-        assignment({}, { id: 'current', is_permanent: false, expires_at: '2999-01-01' }),
+        assignment({}, { id: 'old', is_permanent: false, expires_on_day: 10 }),
+        assignment({}, { id: 'current', is_permanent: false, expires_on_day: 11 }),
         assignment({}, { id: 'permanent' }),
       ],
     }))
-    const result = await runMarketUpdate()
+    const result = await runMarketUpdate(10)
     expect(result.tagsRemoved).toBe(1)
     expect(fake.tables().city_tag_assignments.map((a) => a.id)).toEqual(['current', 'permanent'])
   })
@@ -123,29 +123,29 @@ describe('random events', () => {
   it('starts one in a city when the chance check passes', async () => {
     useSeed(seed({ city_tags: [EVENT] }))
     Math.random.mockReturnValue(0)
-    const result = await runMarketUpdate()
+    const result = await runMarketUpdate(10)
     expect(result.tagsAdded).toBe(1)
-    expect(fake.tables().city_tag_assignments[0]).toMatchObject({ city_id: 'c1', tag_id: 'ev', is_permanent: false, active: true })
+    expect(fake.tables().city_tag_assignments[0]).toMatchObject({ city_id: 'c1', tag_id: 'ev', is_permanent: false, expires_on_day: 13, active: true })
   })
 
   it('does not start one the city already has', async () => {
     useSeed(seed({ city_tags: [EVENT], city_tag_assignments: [assignment({}, { tag_id: 'ev' })] }))
     Math.random.mockReturnValue(0)
-    expect((await runMarketUpdate()).tagsAdded).toBe(0)
+    expect((await runMarketUpdate(10)).tagsAdded).toBe(0)
   })
 
   it('uses the random_tag_chance setting', async () => {
     Math.random.mockReturnValue(0.5)
     useSeed(seed({ city_tags: [EVENT], configurations: [{ key: 'random_tag_chance', value: 0.4 }] }))
-    expect((await runMarketUpdate()).tagsAdded).toBe(0)
+    expect((await runMarketUpdate(10)).tagsAdded).toBe(0)
     useSeed(seed({ city_tags: [EVENT], configurations: [{ key: 'random_tag_chance', value: 0.6 }] }))
-    expect((await runMarketUpdate()).tagsAdded).toBe(1)
+    expect((await runMarketUpdate(10)).tagsAdded).toBe(1)
   })
 
   it('reuses the row of a tag that was removed from the city', async () => {
     useSeed(seed({ city_tags: [EVENT], city_tag_assignments: [assignment({}, { tag_id: 'ev', active: false })] }))
     Math.random.mockReturnValue(0)
-    expect((await runMarketUpdate()).tagsAdded).toBe(1)
+    expect((await runMarketUpdate(10)).tagsAdded).toBe(1)
     expect(fake.tables().city_tag_assignments).toHaveLength(1)
     expect(fake.tables().city_tag_assignments[0]).toMatchObject({ id: 'a1', active: true, is_permanent: false })
   })
@@ -154,7 +154,15 @@ describe('random events', () => {
 describe('assignTag', () => {
   it('refuses a tag the city already has', async () => {
     useSeed(seed({ city_tag_assignments: [assignment({})] }))
-    await expect(assignTag({ cityId: 'c1', tagId: 't1', isPermanent: true })).rejects.toMatchObject({ statusCode: 409 })
-    expect(await assignTag({ cityId: 'c1', tagId: 't2', isPermanent: true, expiresAt: '2030-01-01' })).toMatchObject({ active: true, expires_at: null })
+    await expect(assignTag({ cityId: 'c1', tagId: 't1', days: null })).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('makes a tag permanent, or counts its days from today', async () => {
+    useSeed(seed({ game_clock: [{ current_day: 7 }] }))
+    expect(await assignTag({ cityId: 'c1', tagId: 't2', days: null })).toMatchObject({ is_permanent: true, expires_on_day: null })
+    expect(await assignTag({ cityId: 'c1', tagId: 't3', days: 3 })).toMatchObject({ is_permanent: false, expires_on_day: 10 })
+    for (const days of [0, 1.5, '3', undefined]) {
+      await expect(assignTag({ cityId: 'c1', tagId: 't4', days })).rejects.toMatchObject({ statusCode: 400 })
+    }
   })
 })

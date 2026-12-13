@@ -17,7 +17,7 @@ export default function PriceOverrideSection({ token }) {
   const [effects, setEffects] = useState([{ key: '', value: 0 }])
   const [cityId, setCityId] = useState('')
   const [isPermanent, setIsPermanent] = useState(true)
-  const [expiresAt, setExpiresAt] = useState('')
+  const [days, setDays] = useState('')
 
   // --- State: Cities dropdown ---
   const [cities, setCities] = useState([])
@@ -106,14 +106,8 @@ export default function PriceOverrideSection({ token }) {
     }
 
     if (!isPermanent) {
-      if (!expiresAt) {
-        errors.expiresAt = 'Expiry date is required for non-permanent assignments'
-      } else {
-        const expiryDate = new Date(expiresAt)
-        const oneDayFromNow = new Date(Date.now() + 24 * 60 * 60 * 1000)
-        if (expiryDate < oneDayFromNow) {
-          errors.expiresAt = 'Expiry date must be at least 1 day in the future'
-        }
+      if (!Number.isInteger(Number(days)) || Number(days) < 1) {
+        errors.days = 'Enter a whole number of game days, at least 1'
       }
     }
 
@@ -174,7 +168,7 @@ export default function PriceOverrideSection({ token }) {
         effects: buildEffectsPayload(),
         city_id: cityId,
         is_permanent: isPermanent,
-        expires_at: isPermanent ? null : new Date(expiresAt).toISOString(),
+        days: isPermanent ? null : Number(days),
       }
 
       const res = await fetch(`${API_URL}/api/admin/price-overrides`, {
@@ -204,7 +198,7 @@ export default function PriceOverrideSection({ token }) {
       setEffects([{ key: '', value: 0 }])
       setCityId('')
       setIsPermanent(true)
-      setExpiresAt('')
+      setDays('')
       fetchAssignments()
     } catch {
       setSubmitError('Network error — check your connection')
@@ -233,12 +227,6 @@ export default function PriceOverrideSection({ token }) {
     } finally {
       setRemovingId(null)
     }
-  }
-
-  // --- Compute minimum date for expiry input (1 day from now) ---
-  function getMinExpiryDate() {
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
-    return tomorrow.toISOString().slice(0, 16) // datetime-local format
   }
 
   return (
@@ -374,18 +362,18 @@ export default function PriceOverrideSection({ token }) {
           {!isPermanent && (
             <div>
               <label htmlFor="override-expiry" className="block text-sm font-medium text-gray-600 mb-1">
-                Expiry Date (must be ≥ 1 day in the future)
+                Lasts (game days)
               </label>
               <input
                 id="override-expiry"
-                type="datetime-local"
-                value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-                min={getMinExpiryDate()}
+                type="number"
+                min={1}
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 disabled={submitting}
               />
-              <InlineValidationError error={formErrors.expiresAt} />
+              <InlineValidationError error={formErrors.days} />
             </div>
           )}
         </div>
@@ -477,9 +465,7 @@ export default function PriceOverrideSection({ token }) {
                         )}
                       </td>
                       <td className="px-3 py-2">
-                        {assignment.expires_at
-                          ? new Date(assignment.expires_at).toLocaleDateString()
-                          : '—'}
+                        {assignment.expires_on_day ? `After day ${assignment.expires_on_day}` : '—'}
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex gap-2">

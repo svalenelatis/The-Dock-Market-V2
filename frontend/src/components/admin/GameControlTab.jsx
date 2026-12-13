@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { apiCall } from '../../lib/api'
-import DailyHandlerWidget from './DailyHandlerWidget'
+import ClockWidget from './ClockWidget'
 import PriceOverrideSection from './PriceOverrideSection'
 import InlineValidationError from './InlineValidationError'
 
 /**
  * Game Control tab container component.
  * Organizes three sections vertically:
- * 1. Daily Handler Widget — manual game process triggers
+ * 1. Game clock — pause, resume, day length, and running the next day
  * 2. Ship & Factory Creation — forms for creating ships/factories for players
  * 3. Price Override Section — admin tag creation and assignment
  *
@@ -16,10 +16,10 @@ import InlineValidationError from './InlineValidationError'
 export default function GameControlTab({ token }) {
   return (
     <div className="space-y-8">
-      {/* Section 1: Daily Handler */}
+      {/* Section 1: Game Clock */}
       <section>
-        <h3 className="text-lg font-semibold text-gray-700 mb-4">Daily Handler</h3>
-        <DailyHandlerWidget token={token} />
+        <h3 className="text-lg font-semibold text-gray-700 mb-4">Game Clock</h3>
+        <ClockWidget token={token} />
       </section>
 
       <hr className="border-gray-200" />

@@ -3,16 +3,13 @@ const { createChildLogger } = require('./logger')
 const log = createChildLogger('job-lock')
 
 /**
- * Serializes background game jobs (market, transactions, factories) so they
- * never run concurrently, whether started by cron or by an admin endpoint.
+ * Serializes game days so they never run concurrently, whether started by the clock or by an admin.
  *
  * Jobs queue behind each other in FIFO order. Overlapping jobs used to
  * overwrite each other's gold/inventory writes.
  *
- * Single-process only: this does not coordinate across multiple backend
- * instances. Transaction processing additionally claims rows in the database
- * (PENDING → EXECUTING) so it is safe even if two instances briefly overlap
- * during a deploy.
+ * This covers one process. Between servers, each day and step is claimed in the
+ * database (see game/day.js), so a brief overlap during a deploy is safe.
  */
 
 let tail = Promise.resolve()

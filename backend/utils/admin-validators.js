@@ -438,64 +438,6 @@ function validateConfigKey(key) {
   return { isValid: errors.length === 0, errors }
 }
 
-/**
- * Validates an admin tag payload.
- * Returns { isValid: true, errors: [] } iff:
- * - effects is an object with goods and tags sub-objects where all values are numbers between -10 and 10
- * - expiry (if provided and not 'permanent') is a date string at least 1 full day in the future
- *
- * @param {object} body - The admin tag payload
- * @returns {{ isValid: boolean, errors: string[] }}
- */
-function validateAdminTag(body) {
-  const errors = []
-
-  if (!body || typeof body !== 'object') {
-    return { isValid: false, errors: ['Body must be an object'] }
-  }
-
-  // Validate effects
-  if (!body.effects || typeof body.effects !== 'object') {
-    errors.push('Effects must be an object with goods and tags sub-objects')
-  } else {
-    // Validate effects.goods
-    if (!body.effects.goods || typeof body.effects.goods !== 'object' || Array.isArray(body.effects.goods)) {
-      errors.push('Effects goods must be an object')
-    } else {
-      const goodsValues = Object.values(body.effects.goods)
-      if (goodsValues.some(v => typeof v !== 'number' || isNaN(v) || v < -10 || v > 10)) {
-        errors.push('All effects goods values must be numbers between -10 and 10')
-      }
-    }
-
-    // Validate effects.tags
-    if (!body.effects.tags || typeof body.effects.tags !== 'object' || Array.isArray(body.effects.tags)) {
-      errors.push('Effects tags must be an object')
-    } else {
-      const tagsValues = Object.values(body.effects.tags)
-      if (tagsValues.some(v => typeof v !== 'number' || isNaN(v) || v < -10 || v > 10)) {
-        errors.push('All effects tags values must be numbers between -10 and 10')
-      }
-    }
-  }
-
-  // Validate expiry (if provided and not permanent)
-  if (body.expiry !== undefined && body.expiry !== null && body.expiry !== 'permanent') {
-    const expiryDate = new Date(body.expiry)
-    if (isNaN(expiryDate.getTime())) {
-      errors.push('Expiry must be a valid date string')
-    } else {
-      const now = new Date()
-      const oneDayFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000)
-      if (expiryDate < oneDayFromNow) {
-        errors.push('Expiry date must be at least 1 day in the future')
-      }
-    }
-  }
-
-  return { isValid: errors.length === 0, errors }
-}
-
 module.exports = {
   sanitizeString,
   validateItem,
@@ -507,5 +449,4 @@ module.exports = {
   validateFactory,
   validateConfiguration,
   validateConfigKey,
-  validateAdminTag,
 }

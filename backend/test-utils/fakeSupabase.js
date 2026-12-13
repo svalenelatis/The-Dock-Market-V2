@@ -4,7 +4,7 @@
  *
  *   from(t).select(...).eq/neq/lte/in/ilike(...)[.order()][.single()|.maybeSingle()]
  *   from(t).update(obj) / insert(rows) / upsert(rows, { onConflict }) / delete()
- *   rpc('adjust_player_gold' | 'adjust_player_item' | 'adjust_ship_item', args)
+ *   rpc('adjust_player_gold' | 'adjust_player_item' | 'adjust_ship_item' | 'start_next_day', args)
  *
  * Column lists in select() are ignored (full rows are returned). Store any
  * embedded relations directly on the row (e.g. price_sheets rows carry
@@ -33,6 +33,7 @@ function createFakeSupabase(seed = {}) {
         if (state.op !== 'select') state.returning = true
         return builder
       },
+      match(query) { for (const [col, val] of Object.entries(query)) builder.eq(col, val); return builder },
       eq(col, val) { state.filters.push((r) => r[col] === val); return builder },
       neq(col, val) { state.filters.push((r) => r[col] !== val); return builder },
       lte(col, val) { state.filters.push((r) => r[col] != null && r[col] <= val); return builder },
@@ -123,7 +124,14 @@ function createFakeSupabase(seed = {}) {
     return qty
   }
 
-  async function rpc(fn, args) {
+  /** The answer to rpc(): a promise that also accepts .single(). */
+  function rpc(fn, args) {
+    const answer = callRpc(fn, args)
+    answer.single = () => answer
+    return answer
+  }
+
+  async function callRpc(fn, args) {
     rpcCalls.push({ fn, args })
     if (failingRpcs.has(fn)) return { data: null, error: { message: `${fn} exploded` } }
     if (rpcStubs.has(fn)) return rpcStubs.get(fn)(args)
@@ -139,6 +147,18 @@ function createFakeSupabase(seed = {}) {
         return { data: adjustItem('player_inventories', 'player_id', args.p_player_id, args.p_item_name, args.p_delta), error: null }
       case 'adjust_ship_item':
         return { data: adjustItem('ship_inventories', 'ship_id', args.p_ship_id, args.p_item_name, args.p_delta), error: null }
+      case 'start_next_day': { // same rules as migration 020, for a running clock
+        const clock = tables.game_clock[0]
+        const due = clock.next_day_at && new Date(clock.next_day_at) <= new Date()
+        if (args.p_from_day === null ? !due : clock.current_day !== args.p_from_day) {
+          return args.p_from_day === null ? { data: null, error: null } : { data: null, error: { code: 'GM400', message: 'Day is already over' } }
+        }
+        clock.current_day++
+        if (clock.next_day_at) clock.next_day_at = new Date(Date.now() + clock.day_length_minutes * 60000).toISOString()
+        tables.game_day_steps ||= []
+        for (const step of ['market', 'trades', 'factories']) tables.game_day_steps.push({ day: clock.current_day, step, status: 'waiting' })
+        return { data: clock.current_day, error: null }
+      }
       default:
         return { data: null, error: { message: `Unknown rpc ${fn}` } }
     }

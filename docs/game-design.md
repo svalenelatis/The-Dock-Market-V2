@@ -15,18 +15,22 @@ Every trip is home → city → home. Players can't buy ships or factories yet; 
 
 ## Time
 
-**The intended rule is 1 game day = 24 real hours.** The code doesn't have a game day yet. Three separate jobs run on their own schedules, set for a short playtest:
+Everything runs on numbered game days. **One game day is 24 real hours** by default, and admins can change the length at any time. When a new day starts, these happen in order:
 
-| Job | Default schedule (server time) | What it does |
-|---|---|---|
-| Transactions | Hourly, :00 | Settles trades, unloads returning ships |
-| Market | Every 6 hours, :20 | Moves prices, removes expired events, adds new ones |
-| Factories | Every 6 hours, :40 | Runs every active factory once |
+1. **Market:** prices move, expired events end and new ones may start.
+2. **Trades:** ships that have arrived trade and head home, and returning ships unload.
+3. **Factories:** every active factory runs once.
+
+- **Changing the day length** doesn't change any results, only how long a day takes. Time already spent in the current day still counts.
+- **Pausing** keeps the time left in the day. Players can still send ships and move cargo.
+- **Running a day early** starts the next day now and restarts the timer.
+- **After downtime,** one overdue day runs and the timer restarts. Missed days are skipped.
 
 ### Travel
 
-- `travel days = distance ÷ ship speed`, rounded up, with a minimum of 1. Distance is a straight line between map coordinates.
-- **Playtest override:** trades and return trips currently take 0 days, so a round trip takes two transactions runs to any city. The trade form still shows the real number of days.
+- `travel days = distance ÷ (ship speed × ship_speed_scalar)`, rounded up, with a minimum of 1. Distance is a straight line between map coordinates.
+- A ship sent on day 5 with 2 days of travel trades when day 7 starts, and is home when day 9 starts.
+- `ship_speed_scalar` is a setting that speeds up or slows down every ship, 1 by default. It applies when a ship leaves each port.
 
 ## Trading
 
@@ -41,7 +45,7 @@ Every trip is home → city → home. Players can't buy ships or factories yet; 
 
 ## Prices
 
-Each city has a price for each item. On every market run, each price moves toward a target:
+Each city has a price for each item. Every day, each price moves toward a target:
 
 ```
 demand = 1 + effects of the city's tags        (minimum 0.1)
@@ -62,15 +66,15 @@ Tags are the only thing that changes demand. A tag can affect named items (`good
 | Kind | How it is assigned |
 |---|---|
 | City trait | Permanent, such as Katu being Industrial |
-| Random event | On each market run, each city has a chance of one, set by `random_tag_chance` (25% by default). It lasts 3–7 days. |
+| Random event | Each day, each city has a chance of one, set by `random_tag_chance` (25% by default). It lasts 3–7 days. |
 | Price override | Created by an admin for one city |
 
-A deleted tag stops affecting prices, even in cities that still have it. Retired items keep their last price.
+A temporary tag starts affecting prices the day after it begins, and affects as many days as it lasts. A deleted tag stops affecting prices, even in cities that still have it. Retired items keep their last price.
 
 ## Factories
 
-- Each active factory runs once per factories run, for every player, at no cost beyond its inputs.
-- If any input is missing, the factory skips that run. It never produces a partial amount.
+- Each active factory runs once a day, for every player, at no cost beyond its inputs.
+- If any input is missing, the factory skips that day. It never produces a partial amount.
 - Inputs and outputs can be items or `Gold`.
 - A player's factories run one after another, so one can use what another just produced.
 
@@ -90,4 +94,3 @@ These exist in the database but have no effect on the game. They are kept on pur
 |---|---|
 | `items.components` | Crafting recipes for factories |
 | `ships.current_city_id` | Trips with more than one stop |
-| `ship_speed_scalar` setting | Adjusting every ship's speed at once |

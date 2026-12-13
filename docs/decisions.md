@@ -40,7 +40,15 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **Factories can only use items that exist.** A factory with a misspelled item would fail to save its output on every run.
 
-**Faster schedules and instant travel are for the playtest.** They let a short test cover many trips. The official pace is one game day per 24 real hours.
+**One game clock.** Everything runs on a numbered game day, in the order market, trades, factories. Game rules use day numbers only, so changing the day length can't change the results.
+
+**Missed days are skipped after downtime.** Players couldn't act during them. One overdue day runs and the timer restarts.
+
+**Pausing stops the clock, not the players.** They can still send ships and move cargo.
+
+**A step interrupted mid-day isn't repeated.** It is flagged for an admin, for the same reason as interrupted trades. *Cost:* if factories are interrupted, some players miss a day of production.
+
+**The clock is in the database, not in the server.** Restarts and extra servers can't lose or repeat a day.
 
 **Placeholder columns and settings stay.** They are listed in [game-design.md](game-design.md#planned-not-working-yet).
 
@@ -51,16 +59,6 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 ## Agreed, not in the code yet
 
 Move each entry up when it is built.
-
-**One game clock.** Everything will run on a numbered game day, in the order market, trades, factories. The day length can be changed and defaults to 24 real hours. Game rules use day numbers only, so changing the length can't change the results.
-
-**Missed days are skipped after downtime.** Players couldn't act during them. One overdue day runs and the timer restarts.
-
-**Pausing stops the clock, not the players.** They can still queue trades.
-
-**A step interrupted mid-day isn't repeated.** It is flagged for an admin, for the same reason as interrupted trades.
-
-**Moving to day numbers clears trades and temporary tags.** Old dates have no matching day number, and the game isn't live. Ships return to port with their cargo.
 
 **Item names can't be changed.** To rename an item, retire it and create a new one.
 

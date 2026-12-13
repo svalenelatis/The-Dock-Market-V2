@@ -86,7 +86,7 @@ Game rules move to `backend/game/`. Routes only check the request, call a game f
 
 **Done when:** no route contains game rules, and double-submit tests pass for transfers, trades and onboarding.
 
-## Stage 3: Game clock
+## Stage 3: Game clock (done)
 
 ### How it works
 
@@ -108,7 +108,7 @@ Dates are used in two database columns and 15 code files, including tests and th
 | `city_tag_assignments` | `expires_at` (date) | `expires_on_day` (number) |
 | `configurations` | Three `cron_*` schedules | Removed |
 | New `game_clock` table | None | Current day, day length, next day time, paused or not |
-| New `game_days` table | None | One row per day: when each step started and finished, and its results |
+| New `game_day_steps` table | None | One row per step of each day: when it started and finished, and its result |
 | Scheduler | `node-cron`, three jobs | One timer that checks whether the next day is due |
 | Sending a ship | Adds days to today's date, forced to 0 | Current day plus travel days |
 | Return trips | Same, forced to 0 | Same formula, no override |
@@ -127,15 +127,17 @@ Dates are used in two database columns and 15 code files, including tests and th
 
 ### Tasks
 
-- [ ] Migration: new tables, new columns, old columns and `cron_*` rows removed
-- [ ] Clock and day runner, using the existing job queue. Claiming a day happens in the database, so two servers can't run the same day.
-- [ ] Switch trades, returns, events and admin tag routes to day numbers
-- [ ] Remove the playtest override, the date helpers, `node-cron` and the schedule routes
-- [ ] Rename "daily update" to "game day" throughout
-- [ ] Update the player trade form and history, and the admin expiry fields, so nothing breaks before stages 4 and 5
-- [ ] Tests for pausing, changing day length, running early, downtime and an interrupted day
+- [x] Migration: new tables, new columns, old columns and `cron_*` rows removed
+- [x] Clock and day runner, using the existing job queue. Claiming a day happens in the database, so two servers can't run the same day.
+- [x] Switch trades, returns, events and admin tag routes to day numbers
+- [x] Remove the playtest override, the date helpers, `node-cron` and the schedule routes
+- [x] Rename "daily update" to "game day" throughout
+- [x] Update the player trade form and history, and the admin expiry fields, so nothing breaks before stages 4 and 5
+- [x] Tests for pausing, changing day length, running early, downtime and an interrupted day
 
-**This migration clears data.** Old dates have no matching day number, so it deletes existing trades and temporary city tags, and sets every ship to `READY` with its cargo aboard. The game isn't live, so I plan to clear this data instead of converting it.
+**This migration clears data.** Old dates have no matching day number, so it deletes existing trades and temporary city tags, and sets every ship to `READY` with its cargo aboard. The game isn't live, so this data is cleared instead of converted.
+
+**Done early, from stage 4:** clock controls in the admin panel (pause, resume, run next day, day length, last day's results). They replace the daily handler buttons, whose routes are gone.
 
 **Done when:** the same sequence of days gives the same results with a 1-hour day and a 24-hour day, using fixed random numbers.
 
@@ -145,7 +147,7 @@ Rebuilt one section at a time. Each section replaces its old version in the same
 
 | Section | Controls |
 |---|---|
-| **Overview** | Current day, time left, pause and resume, run next day now, day length, last day's results, player and ship counts, reset game |
+| **Overview** | The clock controls from stage 3, player and ship counts, reset game |
 | **Players** | Search, give or take gold and items, give, edit or remove ships and factories, ship cargo, free a stuck ship, home port, archive, delete |
 | **Market** | Current and target prices by city, set a price now, add, expire or remove price overrides |
 | **World** | Items, cities, tags, tag assignments and events, map bounds |

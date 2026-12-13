@@ -6,7 +6,7 @@ const supabase = require('../lib/supabase')
 const { createFakeSupabase } = require('../test-utils/fakeSupabase')
 const { roundGold, diffQuantities, pickStartingFactory, createFactory, startPlayer } = require('./assets')
 const { runFactoryProcessing } = require('./factories')
-const { travelDays, localDateString } = require('./travel')
+const { travelDays } = require('./travel')
 const { getSetting, DEFAULTS } = require('./settings')
 
 const original = { from: supabase.from, rpc: supabase.rpc }
@@ -26,10 +26,6 @@ describe('travel', () => {
     expect(travelDays({ x: 0, y: 0 }, { x: 3, y: 4 }, 2)).toBe(3)
     expect(travelDays({ x: 3, y: 4 }, { x: -3, y: -4 }, 5)).toBe(2)
     expect(travelDays({ x: 5, y: 5 }, { x: 5, y: 5 }, 10)).toBe(1)
-  })
-
-  it('writes dates with zero padding', () => {
-    expect(localDateString(new Date(2026, 0, 5))).toBe('2026-01-05')
   })
 })
 

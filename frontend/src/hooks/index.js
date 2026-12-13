@@ -21,6 +21,7 @@ export { useCities } from './useCities'
 export { useItems } from './useItems'
 export { useCityTags } from './useCityTags'
 export { useRandomEvents } from './useRandomEvents'
+export { useGameClock } from './useGameClock'
 export { useMapConfig } from './useMapConfig'
 export { usePriceSheets } from './usePriceSheets'
 

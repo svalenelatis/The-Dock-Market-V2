@@ -23,8 +23,7 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 ### Backend
 - **Express.js** REST API
 - Admin-protected routes for game management
-- Background jobs for market simulation, trade settlement, and factory production
-- In-process **node-cron** scheduler; schedules are stored in the `configurations` table
+- A game clock that runs the market, trades and factories once per game day, with a day length admins can change
 - Structured logging with **Pino**
 - Hosted on **Railway**
 
@@ -38,7 +37,7 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 - **Dynamic Market** — Prices move toward targets set by each city's traits and random events
 - **Trading** — Buy and sell 18 goods across 14 cities with ships that sail out and back
 - **Ships** — Ships have their own speed and cargo capacity. Players start with one, and admins can grant more.
-- **Factories** — Production facilities that turn inputs into outputs on a schedule
+- **Factories** — Production facilities that turn inputs into outputs every game day
 - **Random Events** — Temporary city tags that shake up local market conditions
 
 ## Project Structure
@@ -48,8 +47,9 @@ Dock Market is built with the intent of being self-hosted via free online hostin
 ├── backend/           Express API server
 │   ├── routes/        API route handlers
 │   ├── middleware/    Auth, admin, error handling
-│   ├── utils/         Validators, calculations, constants
-│   └── lib/           Supabase client, logger, lifecycle, cron scheduler
+│   ├── game/          Game rules: market, trades, factories, travel, clock
+│   ├── utils/         Validators, audit log, route helpers
+│   └── lib/           Supabase client, logger, lifecycle, scheduler
 ├── supabase/          Migrations and seed data
 ├── docs/              Game design, architecture, decisions and backlog
 └── CLAUDE.md          Developer/agent guide: commands, conventions, gotchas
@@ -123,7 +123,7 @@ cd frontend && npm test
 |---------|----------|-------|
 | Frontend | Vercel | Connect repo, set root to `frontend/` |
 | Backend | Railway | Connect repo, set root to `backend/` |
-| Database | Supabase | Free tier. Apply `supabase/migrations/`, then `supabase/seed.sql` |
+| Database | Supabase | Free tier. Apply `supabase/migrations/` with `npx supabase db push --remote`, then `supabase/seed.sql` |
 
 ## License
 

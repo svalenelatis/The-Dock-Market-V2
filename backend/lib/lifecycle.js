@@ -60,7 +60,7 @@ async function drainJobs(timeoutMs) {
 
 /**
  * Registers SIGTERM and SIGINT handlers for graceful shutdown.
- * On signal: stops the cron scheduler, waits (up to 30s) for any running game
+ * On signal: stops the game clock, waits (up to 30s) for any running game
  * job to finish, then flushes the logger with a 5-second timeout and exits
  * 0 on successful flush, 1 on timeout.
  * @param {import('pino').Logger} logger - The root pino logger instance to flush
@@ -73,10 +73,9 @@ function setupGracefulShutdown(logger) {
     shuttingDown = true;
     lifecycleLogger.info({ signal }, `Received ${signal}, shutting down gracefully`);
 
-    // Stop cron scheduler so no new jobs start
+    // Don't start another game day
     try {
-      const { stopAll } = require('./scheduler');
-      stopAll();
+      require('./scheduler').stop();
     } catch { /* scheduler may not be loaded */ }
 
     // Let any running job finish its writes

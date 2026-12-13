@@ -21,7 +21,7 @@ function cityFields(body) {
 router.get('/', route(async (req, res) => {
   res.json(unwrap(await supabase
     .from('cities')
-    .select(`${COLUMNS}, updated_at, city_tag_assignments(id, tag_id, is_permanent, expires_at, city_tags(id, name))`)
+    .select(`${COLUMNS}, updated_at, city_tag_assignments(id, tag_id, is_permanent, expires_on_day, city_tags(id, name))`)
     .eq('city_tag_assignments.active', true)
     .order('name', { ascending: true }), 'Cities'))
 }))

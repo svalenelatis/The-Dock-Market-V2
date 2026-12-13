@@ -17,7 +17,6 @@ Work that isn't scheduled. Remove items when they are done.
 ## Scale
 
 - **Reads stop at 1,000 rows**, the Supabase limit. Factories reach it at about 55 players who each hold every item. Some players would then silently miss production. Add paging before a larger launch.
-- **The job lock covers one backend process.** Running more than one needs a lock in the database.
 
 ## Code
 

@@ -85,7 +85,7 @@ const adminCitiesRouter = require('./routes/admin/cities')
 const adminCityTagsRouter = require('./routes/admin/city-tags')
 const adminUsersRouter = require('./routes/admin/users')
 const adminStatsRouter = require('./routes/admin/stats')
-const adminDailyUpdateRouter = require('./routes/admin/daily-update')
+const adminClockRouter = require('./routes/admin/clock')
 const adminConfigurationsRouter = require('./routes/admin/configurations')
 const adminFactoriesRouter = require('./routes/admin/factories')
 const adminPlayersRouter = require('./routes/admin/players')
@@ -97,7 +97,7 @@ adminRouter.use('/cities', adminCitiesRouter)
 adminRouter.use('/city-tags', adminCityTagsRouter)
 adminRouter.use('/users', adminUsersRouter)
 adminRouter.use('/stats', adminStatsRouter)
-adminRouter.use('/daily-update', adminDailyUpdateRouter)
+adminRouter.use('/clock', adminClockRouter)
 adminRouter.use('/configurations', adminConfigurationsRouter)
 adminRouter.use('/factories', adminFactoriesRouter)
 adminRouter.use('/players', adminPlayersRouter)
@@ -115,9 +115,7 @@ if (require.main === module) {
   app.listen(port, () => {
     logStartup(port)
 
-    // Start the in-process cron scheduler
-    const { loadSchedules } = require('./lib/scheduler')
-    loadSchedules()
+    require('./lib/scheduler').start()
   })
   setupGracefulShutdown(logger)
 }

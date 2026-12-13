@@ -6,7 +6,7 @@ const { route } = require('../utils/http')
 const router = Router()
 router.use(playerAuth)
 
-/** GET /api/transactions/travel-time?shipId&targetCityId -> { days, arrivalDate } */
+/** GET /api/transactions/travel-time?shipId&targetCityId -> { days, arrivesOnDay } */
 router.get('/travel-time', route(async (req, res) => {
   const { shipId, targetCityId } = req.query
   res.json(await previewTrip(req.player, { shipId, targetCityId }))

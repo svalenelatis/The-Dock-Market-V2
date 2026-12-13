@@ -118,7 +118,7 @@ export function useRandomEvents() {
     try {
       const { data: assignments, error: fetchError } = await supabase
         .from('city_tag_assignments')
-        .select('id, city_id, tag_id, expires_at, active, assigned_at, cities(name), city_tags(name, description)')
+        .select('id, city_id, tag_id, expires_on_day, active, assigned_at, cities(name), city_tags(name, description)')
         .eq('is_permanent', false)
         .eq('active', true)
         .order('assigned_at', { ascending: false })

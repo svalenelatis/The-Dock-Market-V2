@@ -5,7 +5,6 @@ const require = createRequire(import.meta.url)
 const supabase = require('../lib/supabase')
 const { createFakeSupabase } = require('../test-utils/fakeSupabase')
 const { checkPlan, settle, sendShip, previewTrip, runTransactionProcessing } = require('./trades')
-const { localDateString } = require('./travel')
 
 const buy = (itemName, quantity) => ({ type: 'buy', itemName, quantity })
 const sell = (itemName, quantity) => ({ type: 'sell', itemName, quantity })
@@ -75,9 +74,10 @@ describe('with a database', () => {
       price_sheets: [{ city_id: 'port', price: 10, items: { name: 'Grain', active: true } }],
       ship_inventories: [{ id: 'si', ship_id: 's1', item_name: 'Iron', quantity: 4 }],
       configurations: [{ key: 'max_trade_actions', value: 2 }],
+      game_clock: [{ current_day: 3 }],
       ...overrides,
     })
-    fake.onRpc('dispatch_ship', () => ({ data: 'new-trade', error: null }))
+    fake.onRpc('dispatch_ship', () => ({ data: { transaction_id: 'new-trade', arrival_day: 8 }, error: null }))
     supabase.from = fake.client.from
     supabase.rpc = fake.client.rpc
   }
@@ -88,14 +88,21 @@ describe('with a database', () => {
 
   it('sends a ship with clean actions and the cargo it was checked against', async () => {
     const trade = await send([{ ...buy('Grain', 2), price: 1, junk: true }])
-    expect(trade).toMatchObject({ transactionId: 'new-trade', travelDays: 5 })
+    expect(trade).toMatchObject({ transactionId: 'new-trade', travelDays: 5, arrivesOnDay: 8 })
     expect(fake.rpcCalls).toEqual([{
       fn: 'dispatch_ship',
       args: expect.objectContaining({
         p_player_id: 'p1', p_ship_id: 's1', p_target_city_id: 'port',
-        p_transaction_type: 'BUY', p_actions: { action: [buy('Grain', 2)] }, p_cargo: 4,
+        p_transaction_type: 'BUY', p_actions: { action: [buy('Grain', 2)] }, p_travel_days: 5, p_cargo: 4,
       }),
     }])
+  })
+
+  it('uses the ship speed setting in both directions', async () => {
+    useSeed({ configurations: [{ key: 'ship_speed_scalar', value: 2 }], transactions: [arrived([buy('Grain', 1)])] })
+    expect(await previewTrip(player, { shipId: 's1', targetCityId: 'port' })).toEqual({ days: 3, arrivesOnDay: 6 })
+    await runTransactionProcessing(3)
+    expect(fake.tables().transactions.find((t) => t.id !== 't1').arrives_on_day).toBe(6)
   })
 
   it('enforces the max_trade_actions setting, or 10 without one', async () => {
@@ -121,18 +128,21 @@ describe('with a database', () => {
 
   const arrived = (actions) => ({
     id: 't1', player_id: 'p1', ship_id: 's1', target_city_id: 'port', status: 'PENDING',
-    scheduled_date: localDateString(), created_at: '2030-01-01', actions: { action: actions },
+    arrives_on_day: 3, created_at: '2030-01-01', actions: { action: actions },
   })
   const trade = () => fake.tables().transactions.find((t) => t.id === 't1')
 
   it('saves the results of a trade, and what is unloaded at home', async () => {
     useSeed({ transactions: [arrived([buy('Grain', 50)])] })
-    await runTransactionProcessing()
+    await runTransactionProcessing(3)
     expect(trade()).toMatchObject({
       status: 'COMPLETED',
       results: [{ type: 'buy', itemName: 'Grain', requested: 50, filled: 10, price: 10, total: 100 }],
     })
-    await runTransactionProcessing()
+    expect(fake.tables().transactions.find((t) => t.id !== 't1').arrives_on_day).toBe(8)
+    await runTransactionProcessing(7) // still on its way home
+    expect(fake.tables().ships[0].status).toBe('RETURNING')
+    await runTransactionProcessing(8)
     const trip = fake.tables().transactions.find((t) => t.actions.action[0].type === 'return')
     expect(trip.results).toEqual([
       { type: 'unload', itemName: 'Iron', filled: 4 },
@@ -142,19 +152,19 @@ describe('with a database', () => {
 
   it('saves a readable reason when a trade fails, without internal details', async () => {
     useSeed({ transactions: [arrived([buy('Unobtainium', 1)])] })
-    await runTransactionProcessing()
+    await runTransactionProcessing(3)
     expect(trade()).toMatchObject({ status: 'FAILED', failure_reason: "Unobtainium isn't traded there." })
 
     useSeed({ transactions: [arrived([buy('Grain', 1)])] })
     fake.failRpc('adjust_player_gold')
-    await runTransactionProcessing()
+    await runTransactionProcessing(3)
     expect(trade().failure_reason).toBe('Something went wrong while settling this trade.')
   })
 
   it('releases claimed trades for the next run when loading fails', async () => {
     useSeed({ transactions: [arrived([buy('Grain', 1)])] })
     fake.failTable('select', 'price_sheets')
-    await expect(runTransactionProcessing()).rejects.toThrow()
+    await expect(runTransactionProcessing(3)).rejects.toThrow()
     expect(trade().status).toBe('PENDING')
   })
 })

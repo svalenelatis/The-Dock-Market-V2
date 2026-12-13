@@ -8,9 +8,8 @@ const supabase = require('../lib/supabase')
 const { createFakeSupabase } = require('../test-utils/fakeSupabase')
 const { runTransactionProcessing } = require('./trades')
 const { runFactoryProcessing } = require('./factories')
-const { localDateString } = require('./travel')
 
-const TODAY = localDateString()
+const TODAY = 10
 const HOME = 'city-home'
 const PORT = 'city-port'
 
@@ -42,7 +41,7 @@ function tradeTx(id, actions, extra = {}) {
     transaction_type: 'BUY',
     actions: { action: actions },
     target_city_id: PORT,
-    scheduled_date: TODAY,
+    arrives_on_day: TODAY,
     status: 'PENDING',
     created_at: '2030-01-01T00:00:00.000Z',
     ...extra,
@@ -62,6 +61,10 @@ function useSeed(seed) {
   supabase.rpc = fake.client.rpc
 }
 
+/** Settle trades a trip later each time, so a ship sent home has arrived by the next call. */
+let day
+const settleDay = () => runTransactionProcessing((day += 10) - 10)
+
 const db = () => fake.tables()
 const findTx = (id) => db().transactions.find((t) => t.id === id)
 const ship = () => db().ships.find((s) => s.id === 's1')
@@ -69,7 +72,10 @@ const gold = () => db().players.find((p) => p.id === 'p1').gold
 const playerItem = (name) => db().player_inventories.find((r) => r.player_id === 'p1' && r.item_name === name)?.quantity ?? 0
 const shipItem = (name) => db().ship_inventories.find((r) => r.ship_id === 's1' && r.item_name === name)?.quantity ?? 0
 
-beforeEach(() => useSeed(baseSeed()))
+beforeEach(() => {
+  day = TODAY
+  useSeed(baseSeed())
+})
 afterEach(() => {
   supabase.from = original.from
   supabase.rpc = original.rpc
@@ -79,7 +85,7 @@ describe('runTransactionProcessing', () => {
   it('completes a trade, sends the ship home, and unloads it on the next run', async () => {
     useSeed(baseSeed({ transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 5 }])] }))
 
-    const first = await runTransactionProcessing()
+    const first = await settleDay()
     expect(first).toMatchObject({ processed: 1, failed: 0, errors: [] })
     expect(gold()).toBe(50)
     expect(shipItem('Grain')).toBe(5)
@@ -90,7 +96,7 @@ describe('runTransactionProcessing', () => {
     expect(returns).toHaveLength(1)
     expect(returns[0]).toMatchObject({ status: 'PENDING', ship_id: 's1', target_city_id: HOME })
 
-    const second = await runTransactionProcessing()
+    const second = await settleDay()
     expect(second).toMatchObject({ processed: 1, failed: 0 })
     expect(playerItem('Grain')).toBe(5)
     expect(shipItem('Grain')).toBe(0)
@@ -100,12 +106,12 @@ describe('runTransactionProcessing', () => {
   it('never processes the same transaction twice', async () => {
     useSeed(baseSeed({ transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 5 }])] }))
 
-    await runTransactionProcessing()
+    await settleDay()
     const goldAfterFirst = gold()
     const grainAfterFirst = shipItem('Grain')
 
     // Second run only sees the new return trip, not t1 again
-    await runTransactionProcessing()
+    await settleDay()
     expect(gold()).toBe(goldAfterFirst)
     expect(findTx('t1').status).toBe('COMPLETED')
     expect(playerItem('Grain')).toBe(grainAfterFirst)
@@ -124,7 +130,7 @@ describe('runTransactionProcessing', () => {
       ],
     }))
 
-    await runTransactionProcessing()
+    await settleDay()
     expect(gold()).toBe(5) // 2*10 + 1*10
     expect(shipItem('Grain')).toBe(2)
     expect(db().ship_inventories.find((r) => r.ship_id === 's2').quantity).toBe(1)
@@ -137,7 +143,7 @@ describe('runTransactionProcessing', () => {
       transactions: [returnTx('r1'), returnTx('r2')],
     }))
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(result.processed).toBe(2)
     expect(playerItem('Iron')).toBe(7)
     expect(shipItem('Iron')).toBe(0)
@@ -147,7 +153,7 @@ describe('runTransactionProcessing', () => {
   it('fails transactions with invalid quantities without touching gold, and still brings the ship home', async () => {
     useSeed(baseSeed({ transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: -100 }])] }))
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(result).toMatchObject({ processed: 0, failed: 1 })
     expect(gold()).toBe(100)
     expect(findTx('t1').status).toBe('FAILED')
@@ -163,7 +169,7 @@ describe('runTransactionProcessing', () => {
       ])],
     }))
 
-    await runTransactionProcessing()
+    await settleDay()
     expect(findTx('t1').status).toBe('FAILED')
     expect(gold()).toBe(100)
     expect(shipItem('Grain')).toBe(0)
@@ -175,7 +181,7 @@ describe('runTransactionProcessing', () => {
       transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 1 }], { status: 'EXECUTING' })],
     }))
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(findTx('t1').status).toBe('FAILED')
     expect(result.shipsRecovered).toBe(1)
     expect(ship().status).toBe('READY')
@@ -183,9 +189,9 @@ describe('runTransactionProcessing', () => {
   })
 
   it('does not pick up transactions scheduled in the future', async () => {
-    useSeed(baseSeed({ transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 1 }], { scheduled_date: '2999-01-01' })] }))
+    useSeed(baseSeed({ transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 1 }], { arrives_on_day: TODAY + 1 })] }))
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(result.processed).toBe(0)
     expect(findTx('t1').status).toBe('PENDING')
     expect(ship().status).toBe('TRAVELING') // has a pending transaction, so not swept
@@ -195,7 +201,7 @@ describe('runTransactionProcessing', () => {
     useSeed(baseSeed({ transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 1 }])] }))
     fake.failRpc('adjust_player_gold')
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(result.errors.length).toBeGreaterThan(0)
     expect(findTx('t1').status).toBe('FAILED')
     expect(ship().status).toBe('RETURNING')
@@ -209,10 +215,10 @@ describe('sweepStuckShips (via runTransactionProcessing)', () => {
         { id: 's1', player_id: 'p1', speed: 1, status: 'RETURNING' },
         { id: 's2', player_id: 'p1', speed: 1, status: 'TRAVELING' },
       ],
-      transactions: [tradeTx('future', [{ type: 'buy', itemName: 'Grain', quantity: 1 }], { ship_id: 's2', scheduled_date: '2999-01-01' })],
+      transactions: [tradeTx('future', [{ type: 'buy', itemName: 'Grain', quantity: 1 }], { ship_id: 's2', arrives_on_day: TODAY + 1 })],
     }))
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(result.shipsRecovered).toBe(1)
     expect(ship().status).toBe('READY')
     expect(db().ships.find((s) => s.id === 's2').status).toBe('TRAVELING')
@@ -224,7 +230,7 @@ describe('sweepStuckShips (via runTransactionProcessing)', () => {
       transactions: [tradeTx('t1', [{ type: 'buy', itemName: 'Grain', quantity: 1 }])],
     }))
 
-    const result = await runTransactionProcessing()
+    const result = await settleDay()
     expect(findTx('t1').status).toBe('COMPLETED')
     expect(result.shipsRecovered).toBe(1)
     expect(ship().status).toBe('READY')

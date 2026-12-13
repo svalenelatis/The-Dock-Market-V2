@@ -13,7 +13,7 @@ Dock Market is a browser-based naval trading game. Players buy and sell goods ac
 
 ```bash
 # Backend (port 3001)
-cd backend && npm start          # also starts the job scheduler, against the database in .env
+cd backend && npm start          # also starts the game clock, against the database in .env
 cd backend && npx vitest run     # one-off run; `npm test` starts watch mode
 
 # Frontend (port 5173)
@@ -23,7 +23,8 @@ cd frontend && npm run build     # fails if a VITE_* variable is missing
 
 # Database
 npx supabase migration new <name>
-npx supabase db push
+npx supabase db push --remote --dry-run   # list what production is missing
+npx supabase db push --remote             # apply it. Without --remote, only the local database changes
 ```
 
 Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.env.example`.
@@ -36,7 +37,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 - **Game rules live in `backend/game/`.** Routes check the request, call a game function and send the result.
 - **Routes** are wrapped in `route()` from `utils/http.js`. Read Supabase results with `unwrap()`, and throw `UserError` for messages the user should see.
 - **Player routes** use `middleware/player.js`, which sets `req.player`.
-- **Game jobs** go through `runExclusive` in `backend/lib/jobLock.js`. Change gold and items with the `adjust_*` database functions, never by writing absolute values.
+- **Game time is a day number.** Rules are given the day and never read the date. Run days through `runExclusive` in `backend/lib/jobLock.js`, and change the clock only with its database functions. Change gold and items with the `adjust_*` database functions, never by writing absolute values.
 - **Admin routes** use `adminAuth`, validate with `utils/admin-validators.js`, and call `recordAudit` after saving.
 - **Pages inside `Layout`** don't render their own header or nav.
 - **Migrations:** add new ones; never edit applied ones. Apply the migration before deploying the code that needs it.
@@ -46,8 +47,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 
 - **Column names:** `ships.cargo_capacity`, `factories.factory_type`, and the table `admin_audit_log`. `is_admin_override` is on `city_tags`, not on the assignment.
 - **Filtering on a joined table** in Supabase needs `!inner`, as in `select('*, city_tags!inner(*)')`. Without it, the filter doesn't remove any parent rows.
-- **Dates:** `scheduled_date` uses the server's local date, but random events write `expires_at` in UTC. They match on Railway, which runs in UTC.
-- **Travel takes 0 days for the playtest.** The override is marked `TODO: PLAYTEST OVERRIDE` in `game/travel.js`. Leave it until the game clock replaces them.
+- **`UPDATE` in a database function needs a `WHERE`**, or Supabase rejects it when called through the API.
 - **"JWT issued at future" (PGRST303)** is retried in `backend/lib/supabase.js`. Keep the retry until the project's PostgREST is confirmed to be 14.18 or later.
 
 ## History

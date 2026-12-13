@@ -8,6 +8,7 @@ const log = createChildLogger('settings')
 /** Used when a setting is missing or invalid. */
 const DEFAULTS = {
   random_tag_chance: 0.25,
+  ship_speed_scalar: 1,
   max_trade_actions: 10,
   starting_player_state: {
     starting_gold: 100,

@@ -59,19 +59,18 @@ router.delete('/:id', route(async (req, res) => {
 router.get('/assignments', route(async (req, res) => {
   res.json(unwrap(await supabase
     .from('city_tag_assignments')
-    .select('id, city_id, tag_id, is_permanent, expires_at, active, assigned_at, cities(name), city_tags(name, description)')
+    .select('id, city_id, tag_id, is_permanent, expires_on_day, active, assigned_at, cities(name), city_tags(name, description)')
     .eq('active', true)
     .order('assigned_at', { ascending: false }), 'City tags'))
 }))
 
-/** POST /api/admin/city-tags/assignments. Body: { city_id, tag_id, is_permanent, expires_at } */
+/** POST /api/admin/city-tags/assignments. Body: { city_id, tag_id, is_permanent, days } */
 router.post('/assignments', route(async (req, res) => {
-  const { city_id, tag_id, is_permanent, expires_at } = req.body
+  const { city_id, tag_id, is_permanent, days } = req.body
   if (!city_id) throw new UserError('city_id is required')
   if (!tag_id) throw new UserError('tag_id is required')
-  if (!is_permanent && !expires_at) throw new UserError('expires_at is required for temporary tags')
 
-  const assignment = await assignTag({ cityId: city_id, tagId: tag_id, isPermanent: Boolean(is_permanent), expiresAt: expires_at })
+  const assignment = await assignTag({ cityId: city_id, tagId: tag_id, days: is_permanent ? null : days })
   await recordAudit(req, 'CREATE', 'city_tag_assignment', assignment.id, assignment)
   res.status(201).json(assignment)
 }))

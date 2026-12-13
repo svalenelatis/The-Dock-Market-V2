@@ -12,7 +12,7 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 
 - **Reads:** the browser queries Supabase directly. Row-level security (RLS) decides what each user can see.
 - **Writes:** every player and admin action goes through the backend, which checks the user and then writes with the service role.
-- **Simulation:** runs inside the backend process on a timer, or when an admin starts it.
+- **Simulation:** runs inside the backend process when a game day is due, or when an admin starts one.
 
 ## Where things are
 
@@ -24,13 +24,14 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
 | Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 016. |
 | Game settings and their defaults | [game/settings.js](../backend/game/settings.js) |
-| Job schedules | [scheduler.js](../backend/lib/scheduler.js) and the `cron_*` rows in `configurations` |
+| The clock: current day, pausing, day length | [game/clock.js](../backend/game/clock.js), [ClockWidget.jsx](../frontend/src/components/admin/ClockWidget.jsx) |
+| What happens each day | [game/day.js](../backend/game/day.js) |
 | Admin panel | [components/admin/](../frontend/src/components/admin/) and [routes/admin/](../backend/routes/admin/) |
 | Starting cities, items and tags | [seed.sql](../supabase/seed.sql) |
 
 ## How the backend is organized
 
-**Game rules live in `backend/game/`.** Routes check the request, call a game function and send the result. Don't put rules in a route, and don't copy one: admin actions, onboarding and game jobs share the same functions.
+**Game rules live in `backend/game/`.** Routes check the request, call a game function and send the result. Don't put rules in a route, and don't copy one: admin actions, onboarding and game days share the same functions.
 
 **Errors have one shape:** `{ error: "message", correlationId }`.
 
@@ -64,30 +65,35 @@ The service role key must never reach the frontend.
 
 ### What the browser can access
 
-- **Anyone can read:** cities, items, city tags and assignments, price sheets, map bounds and configurations.
+- **Anyone can read:** cities, items, city tags and assignments, price sheets, map bounds, configurations and the game clock.
 - **Players can read their own:** player record, ships, inventories, trades and factories.
 - **No browser writes to player data.** Migrations 005 and 015 removed them. Don't add client write policies.
 - `map_config` still has write policies for admins from migration 010. Nothing uses them.
 
-## Background jobs
+## Game days
 
-[scheduler.js](../backend/lib/scheduler.js) starts with the server. It reads the `cron_*` rows from `configurations` and schedules a job for each: `cron_market`, `cron_transactions` and `cron_factories`. The jobs are listed in [game/daily-update.js](../backend/game/daily-update.js). Invalid rows are logged and skipped.
+The clock is one row in `game_clock`: the current day, the day length and when the next day starts. While paused, `next_day_at` is empty and `seconds_left` holds the time left.
 
-**Schedule changes aren't picked up automatically.** Restart the backend or call `POST /api/admin/configurations/reload-schedules`, which has no button in the admin panel.
+1. [scheduler.js](../backend/lib/scheduler.js) starts with the server and looks at the clock at least every 30 seconds.
+2. When a day is due, the database function `start_next_day` moves the clock on and adds one row per step to `game_day_steps`. This is one locked update, so a day can't start twice, even with two servers.
+3. [day.js](../backend/game/day.js) runs the steps in order: market, trades, factories. Each is claimed before it runs and its result is saved in its row.
 
-| Manual endpoint | Runs |
+**Steps get a day number and never look at real time.** Keep it that way: it is why day length can't change the results.
+
+| If... | Then |
 |---|---|
-| `POST /api/admin/daily-update` | Market, then transactions, then factories. Returns 207 if any step had errors. |
-| `POST /api/admin/daily-update/market`, `/transactions`, `/factories` | One step |
+| The server stops between steps | The next server runs the steps that are still `waiting` |
+| The server stops during a step | After a minute without a heartbeat the step is marked `interrupted` and never repeated, because some of it may be saved. The later steps still run. Ships from an interrupted trades step are freed. |
+| A step throws an error | It is marked `failed` and the others still run. Trades and factories are tried once more first, because they only throw before saving anything. |
 
-Manual runs write an `admin_audit_log` row. Scheduled runs appear only in the logs.
+**Admin controls** are in [routes/admin/clock.js](../backend/routes/admin/clock.js): pause, resume, day length, and running the next day now. The request to run a day includes the day the admin saw, so a double click can't skip two.
 
-### Rules every job follows
+### Rules every step follows
 
-1. **One job at a time.** Anything that runs a job must wrap it in `runExclusive` from [jobLock.js](../backend/lib/jobLock.js). Later jobs wait their turn. The lock only covers one backend process.
+1. **One day at a time.** Anything that runs a day must wrap it in `runExclusive` from [jobLock.js](../backend/lib/jobLock.js). Later calls wait their turn.
 2. **Read, calculate, then write.** Data is loaded first and the rules run in memory. The market step saves prices before it handles events.
 3. **Change gold and items by an amount.** Use the database functions below, so simultaneous changes add up instead of overwriting each other.
-4. **Check every write.** Trade and factory write errors are logged and returned in the result.
+4. **Check every write.** Trade and factory write errors are logged and saved in the step's result.
 
 | Function | Effect |
 |---|---|
@@ -97,8 +103,11 @@ Manual runs write an `admin_audit_log` row. Scheduled runs appear only in the lo
 | `transfer_item` | Moves items between an inventory and docked ships |
 | `dispatch_ship` | Marks a docked ship as traveling and creates its trade |
 | `complete_onboarding` | Gives a new player their gold, ship and factory, once |
+| `start_next_day`, `pause_clock`, `resume_clock`, `set_day_length` | The only way to change the clock |
 
-The last three (migration 019) each do a whole player action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the player, which `unwrap` passes on. Only the service role can call these functions.
+`transfer_item`, `dispatch_ship` and `complete_onboarding` each do a whole player action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the player, which `unwrap` passes on. Only the service role can call these functions.
+
+**An `UPDATE` in a database function needs a `WHERE`.** Supabase rejects it otherwise when called through the API, even though it works in the SQL editor.
 
 ### How trades stay safe
 
@@ -108,11 +117,11 @@ The last three (migration 019) each do a whole player action in one database tra
 4. Effects are saved, then the trade is marked `COMPLETED` with its `results`, or `FAILED` with a `failure_reason` the player can read. Either way an outbound ship gets a return trip.
 5. Any ship that isn't `READY` and has no active trade is set to `READY` with its cargo aboard. No ship can be stranded.
 
-`results` lists what happened to each action, in order: `{ type, itemName, requested, filled, price, total }`. For a trip home it lists the cargo unloaded: `{ type: "unload", itemName, filled }`. Trades settled before migration 019 have neither field.
+`results` lists what happened to each action, in order: `{ type, itemName, requested, filled, price, total }`. For a trip home it lists the cargo unloaded: `{ type: "unload", itemName, filled }`.
 
 ### Shutdown
 
-On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and waits up to 30 seconds for a running job. Railway's draining time must be longer than that, or it will stop the process first.
+On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and waits up to 30 seconds for a running day. Railway's draining time must be longer than that, or it will stop the process first.
 
 ## Admin routes
 
@@ -151,8 +160,11 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 
 | Log message | Meaning |
 |---|---|
-| `Cron complete` | A scheduled job finished |
-| `queued behind` | A job is waiting for another. This is normal. |
+| `Day 12: trades done` | A step finished |
+| `Day 12: trades failed` | A step stopped with an error. The other steps still ran. |
+| `was interrupted and won't be repeated` | The server stopped during a step. Check what it saved. |
+| `Could not check the game clock` | The database can't be reached, or a migration is missing. It tries again every 30 seconds. |
+| `queued behind` | The scheduler and an admin ran at the same time. This is normal. |
 | `Transaction failed`, `Failed applying transaction effects`, `Failed writing factory results` | A player may need a manual fix |
 | `Stuck ship reset` | A ship was freed automatically, with its cargo aboard |
 | `left EXECUTING by an interrupted run` | A run was cut off. Check the players listed. |
@@ -162,6 +174,6 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 
 **"JWT issued at future" (PGRST303):** hosted PostgREST before 14.18 rejects valid requests at random. [lib/supabase.js](../backend/lib/supabase.js) retries them, which is safe because rejected requests never ran. Keep the retry until the project is confirmed to be on 14.18 or later.
 
-**Redeploying** within about 2 minutes of a scheduled job is best avoided. Schedules use server time, which is UTC on Railway.
+**Redeploying** is safe at any time, but avoid doing it just as a day starts. An interrupted step isn't repeated.
 
-**Database changes:** apply the migration first, then deploy the backend that needs it. Comments in migrations 015–018 mention `docs/playtest-stability-plan.md`, which is now only in Git history.
+**Database changes:** apply the migration first with `npx supabase db push --remote`, then deploy the backend that needs it. Without `--remote`, newer Supabase CLI versions change only the local database. `npx supabase migration list --remote` shows what production has. Comments in migrations 015–018 mention `docs/playtest-stability-plan.md`, which is now only in Git history.

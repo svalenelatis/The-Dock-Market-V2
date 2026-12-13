@@ -3,6 +3,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { apiCall } from '../lib/api'
 import { useShips, useTransactions, usePlayer } from '../hooks/usePlayerData'
 import { useCities, useItems } from '../hooks/usePublicData'
+import { useGameClock } from '../hooks/useGameClock'
+import { formatArrival } from '../lib/gameClock'
 import supabase from '../lib/supabase'
 
 /**
@@ -16,6 +18,7 @@ export default function Transactions() {
   const { data: player, loading: playerLoading } = usePlayer()
   const { data: cities, loading: citiesLoading } = useCities()
   const { data: items, loading: itemsLoading } = useItems()
+  const { data: clock } = useGameClock()
 
   const [showModal, setShowModal] = useState(() => {
     try {
@@ -70,7 +73,7 @@ export default function Transactions() {
         {pending.length === 0 ? (
           <p className="text-gray-400 italic text-sm">No ships en route.</p>
         ) : (
-          <TransactionTable rows={pending} />
+          <TransactionTable rows={pending} clock={clock} />
         )}
       </section>
 
@@ -94,6 +97,7 @@ export default function Transactions() {
           cities={cities}
           items={items}
           player={player}
+          clock={clock}
           onClose={() => {
             sessionStorage.removeItem('tx-draft')
             setShowModal(false)
@@ -111,7 +115,7 @@ export default function Transactions() {
 
 // --- Shared Components ---
 
-function TransactionTable({ rows }) {
+function TransactionTable({ rows, clock }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -172,9 +176,7 @@ function TransactionTable({ rows }) {
                   </span>
                 </td>
                 <td className="py-2 px-3 text-gray-500 text-xs">
-                  {tx.scheduled_date
-                    ? new Date(tx.scheduled_date + 'T12:00:00').toLocaleDateString()
-                    : '—'}
+                  {clock ? formatArrival(clock, tx.arrives_on_day) : `Day ${tx.arrives_on_day}`}
                 </td>
               </tr>
             )
@@ -199,7 +201,7 @@ function TransactionTable({ rows }) {
  * Virtual inventory tracks what the ship will have at each step,
  * so sell actions can't exceed what's available after prior actions.
  */
-function CreateTransactionModal({ session, ships, cities, items, player, onClose, onSuccess }) {
+function CreateTransactionModal({ session, ships, cities, items, player, clock, onClose, onSuccess }) {
   // Hydrate from sessionStorage draft if available
   const savedDraft = (() => {
     try {
@@ -222,7 +224,7 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
   const [loadingPrices, setLoadingPrices] = useState(false)
 
   // Travel time estimate
-  const [travelInfo, setTravelInfo] = useState(null) // { days, arrivalDate }
+  const [travelInfo, setTravelInfo] = useState(null) // { days, arrivesOnDay }
   const [loadingTravel, setLoadingTravel] = useState(false)
 
   // Actions list
@@ -593,7 +595,7 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
           )}
           {travelInfo && !loadingTravel && (
             <p className="text-xs text-gray-500 mt-1">
-              ~{travelInfo.days} day{travelInfo.days !== 1 ? 's' : ''} travel · arrives {new Date(travelInfo.arrivalDate + 'T12:00:00').toLocaleDateString()}
+              {travelInfo.days} day{travelInfo.days !== 1 ? 's' : ''} travel · arrives {clock ? formatArrival(clock, travelInfo.arrivesOnDay) : `Day ${travelInfo.arrivesOnDay}`}
             </p>
           )}
         </div>

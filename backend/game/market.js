@@ -1,7 +1,7 @@
 const supabase = require('../lib/supabase')
 const { UserError, unwrap } = require('../lib/errors')
 const { getSetting } = require('./settings')
-const { localDateString } = require('./travel')
+const { getCurrentDay } = require('./clock')
 
 /**
  * City prices and the tags that move them. See docs/game-design.md (Prices).
@@ -51,12 +51,15 @@ function nextPrice({ price, integral, basePrice, demand, jitter }) {
   return { price: round(Math.max(moved * (1 + jitter), MIN_PRICE), 2), integral: round(drift, 3) }
 }
 
-/** Move every price, then remove expired tags and start random events. */
-async function runMarketUpdate() {
+/**
+ * Move every price, then remove expired tags and start random events.
+ * @param {number} day
+ */
+async function runMarketUpdate(day) {
   const cities = unwrap(await supabase.from('cities').select('id, name, volatility'), 'Cities')
   const itemsUpdated = await updatePrices(cities)
-  const tagsRemoved = await removeExpiredTags()
-  const tagsAdded = await startRandomEvents(cities)
+  const tagsRemoved = await removeExpiredTags(day)
+  const tagsAdded = await startRandomEvents(cities, day)
   return { itemsUpdated, tagsRemoved, tagsAdded }
 }
 
@@ -93,18 +96,18 @@ async function updatePrices(cities) {
   return updates.length
 }
 
-async function removeExpiredTags() {
+async function removeExpiredTags(day) {
   const removed = unwrap(await supabase
     .from('city_tag_assignments')
     .delete()
     .eq('is_permanent', false)
     .eq('active', true)
-    .lte('expires_at', localDateString())
+    .lte('expires_on_day', day)
     .select('id'), 'Expired tags')
   return removed.length
 }
 
-async function startRandomEvents(cities) {
+async function startRandomEvents(cities, day) {
   const chance = await getSetting('random_tag_chance')
   const [tagsRes, currentRes] = await Promise.all([
     supabase.from('city_tags').select('id').eq('can_be_event', true).eq('active', true),
@@ -120,9 +123,8 @@ async function startRandomEvents(cities) {
     const tag = eventTags[Math.floor(Math.random() * eventTags.length)]
     if (current.has(`${city.id}|${tag.id}`)) continue
 
-    const ends = new Date()
-    ends.setDate(ends.getDate() + 3 + Math.floor(Math.random() * 5)) // 3-7 days
-    events.push({ city_id: city.id, tag_id: tag.id, is_permanent: false, expires_at: ends.toISOString().split('T')[0] })
+    const days = 3 + Math.floor(Math.random() * 5) // 3-7
+    events.push({ city_id: city.id, tag_id: tag.id, is_permanent: false, expires_on_day: day + days })
   }
   await saveAssignments(events)
   return events.length
@@ -138,20 +140,29 @@ async function saveAssignments(assignments) {
   return unwrap(await supabase
     .from('city_tag_assignments')
     .upsert(rows, { onConflict: 'city_id,tag_id' })
-    .select('id, city_id, tag_id, is_permanent, expires_at, active, assigned_at'), 'City tags')
+    .select('id, city_id, tag_id, is_permanent, expires_on_day, active, assigned_at'), 'City tags')
+}
+
+/**
+ * Check how long a temporary tag should last.
+ * @param {number} days - How many more days it affects prices
+ */
+function requireDuration(days) {
+  if (!Number.isInteger(days) || days < 1 || days > 1000) throw new UserError('days must be a whole number from 1 to 1,000')
 }
 
 /**
  * Give a city a tag.
- * @param {{ cityId: string, tagId: string, isPermanent: boolean, expiresAt?: string }} assignment
+ * @param {{ cityId: string, tagId: string, days: number|null }} assignment - days is null for a permanent tag
  */
-async function assignTag({ cityId, tagId, isPermanent, expiresAt }) {
+async function assignTag({ cityId, tagId, days }) {
+  if (days !== null) requireDuration(days)
   const existing = unwrap(await supabase
     .from('city_tag_assignments').select('id, active').eq('city_id', cityId).eq('tag_id', tagId).maybeSingle(), 'City tag')
   if (existing?.active) throw new UserError('This tag is already assigned to this city', 409)
 
   const [saved] = await saveAssignments([
-    { city_id: cityId, tag_id: tagId, is_permanent: isPermanent, expires_at: isPermanent ? null : expiresAt },
+    { city_id: cityId, tag_id: tagId, is_permanent: days === null, expires_on_day: days === null ? null : (await getCurrentDay()) + days },
   ])
   return saved
 }
@@ -164,7 +175,7 @@ async function assignTag({ cityId, tagId, isPermanent, expiresAt }) {
 async function assignPermanentTags(cityId, tagNames) {
   if (tagNames.length === 0) return
   const tags = unwrap(await supabase.from('city_tags').select('id, name').in('name', tagNames), 'City tags')
-  await saveAssignments(tags.map((t) => ({ city_id: cityId, tag_id: t.id, is_permanent: true, expires_at: null })))
+  await saveAssignments(tags.map((t) => ({ city_id: cityId, tag_id: t.id, is_permanent: true, expires_on_day: null })))
 }
 
-module.exports = { demandFor, nextPrice, runMarketUpdate, assignTag, assignPermanentTags }
+module.exports = { demandFor, nextPrice, runMarketUpdate, requireDuration, assignTag, assignPermanentTags }

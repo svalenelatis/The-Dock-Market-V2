@@ -3,7 +3,8 @@ const { UserError, unwrap } = require('../lib/errors')
 const { createChildLogger } = require('../lib/logger')
 const { adjustPlayerGold, adjustPlayerItem, adjustShipItem, diffQuantities, roundGold } = require('./assets')
 const { getSetting } = require('./settings')
-const { travelDays, scheduledDate, dateAfter, localDateString } = require('./travel')
+const { getCurrentDay } = require('./clock')
+const { travelDays } = require('./travel')
 
 const log = createChildLogger('trades')
 
@@ -68,7 +69,8 @@ function checkPlan(actions, { cargo, capacity, market }) {
 async function loadTrip(player, shipId, targetCityId) {
   if (!shipId) throw new UserError('shipId is required')
   if (!targetCityId) throw new UserError('targetCityId is required')
-  const [shipRes, targetRes, homeRes] = await Promise.all([
+  const [scalar, shipRes, targetRes, homeRes] = await Promise.all([
+    getSetting('ship_speed_scalar'),
     supabase.from('ships').select('id, speed, cargo_capacity, status').eq('id', shipId).eq('player_id', player.id).single(),
     supabase.from('cities').select('id, name, location').eq('id', targetCityId).single(),
     supabase.from('cities').select('id, location').eq('id', player.home_port_id).single(),
@@ -76,16 +78,16 @@ async function loadTrip(player, shipId, targetCityId) {
   const ship = unwrap(shipRes, 'Ship')
   const target = unwrap(targetRes, 'City')
   const home = unwrap(homeRes, 'Home port')
-  return { ship, target, days: travelDays(home.location, target.location, ship.speed) }
+  return { ship, target, days: travelDays(home.location, target.location, ship.speed * scalar) }
 }
 
 /**
  * How long a trip takes, for the trade form.
- * @returns {Promise<{ days: number, arrivalDate: string }>}
+ * @returns {Promise<{ days: number, arrivesOnDay: number }>}
  */
 async function previewTrip(player, { shipId, targetCityId }) {
   const { days } = await loadTrip(player, shipId, targetCityId)
-  return { days, arrivalDate: dateAfter(days) }
+  return { days, arrivesOnDay: (await getCurrentDay()) + days }
 }
 
 /**
@@ -111,17 +113,16 @@ async function sendShip(player, { shipId, targetCityId, actions }) {
   if (problem) throw new UserError(problem)
 
   const types = new Set(actions.map((a) => a.type))
-  const arrivalDate = scheduledDate(days)
-  const transactionId = unwrap(await supabase.rpc('dispatch_ship', {
+  const sent = unwrap(await supabase.rpc('dispatch_ship', {
     p_player_id: player.id,
     p_ship_id: ship.id,
     p_target_city_id: target.id,
     p_transaction_type: types.size === 2 ? 'TRANSFER' : types.has('buy') ? 'BUY' : 'SELL',
     p_actions: { action: actions.map(({ type, itemName, quantity }) => ({ type, itemName, quantity })) },
-    p_scheduled_date: arrivalDate,
+    p_travel_days: days,
     p_cargo: total(cargo),
-  }), 'Trade')
-  return { transactionId, travelDays: days, arrivalDate }
+  }).single(), 'Trade')
+  return { transactionId: sent.transaction_id, travelDays: days, arrivesOnDay: sent.arrival_day }
 }
 
 // ============================================================
@@ -182,12 +183,15 @@ function settle(actions, { gold, cargo, market }) {
  * 2. Settle and save: each trade is worked out in memory, then saved as amounts
  *    to add. Every write is checked.
  * 3. Send ships home, then free any ship left with no trade to bring it home.
+ *
+ * It only throws before anything is saved, so it can be tried again.
+ * @param {number} day
  */
-async function runTransactionProcessing() {
+async function runTransactionProcessing(day) {
   const result = { processed: 0, failed: 0, shipsRecovered: 0, errors: [] }
 
   await failInterruptedTrades()
-  const trades = await claimDueTrades()
+  const trades = await claimDueTrades(day)
 
   if (trades.length > 0) {
     const state = await loadStateOrRelease(trades)
@@ -218,7 +222,7 @@ async function runTransactionProcessing() {
     }
 
     await dockShips([...docked], result.errors)
-    await sendShipsHome(goingHome, state, result.errors)
+    await sendShipsHome(goingHome, state, day, result.errors)
   }
 
   result.shipsRecovered = await sweepStuckShips()
@@ -243,13 +247,19 @@ async function failInterruptedTrades() {
   }
 }
 
+/** Free the ships of a run that was cut off, instead of leaving them until the next day. */
+async function recoverInterruptedTrades() {
+  await failInterruptedTrades()
+  await sweepStuckShips()
+}
+
 /** Claim due trades, oldest first. */
-async function claimDueTrades() {
+async function claimDueTrades(day) {
   const claimed = unwrap(await supabase
     .from('transactions')
     .update({ status: 'EXECUTING' })
     .eq('status', 'PENDING')
-    .lte('scheduled_date', localDateString())
+    .lte('arrives_on_day', day)
     .select('*'), 'Due trades')
   return [...claimed].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
 }
@@ -268,12 +278,14 @@ async function loadStateOrRelease(trades) {
 
 async function loadState(trades) {
   const ids = (key) => [...new Set(trades.map((t) => t[key]))]
-  const [playersRes, shipsRes, { marketByCity, cargoByShip }] = await Promise.all([
+  const [scalar, playersRes, shipsRes, { marketByCity, cargoByShip }] = await Promise.all([
+    getSetting('ship_speed_scalar'),
     supabase.from('players').select('id, gold, home_port_id').in('id', ids('player_id')),
     supabase.from('ships').select('id, speed').in('id', ids('ship_id')),
     loadMarketAndCargo(ids('target_city_id'), ids('ship_id')),
   ])
   return {
+    scalar,
     players: Object.fromEntries(unwrap(playersRes, 'Players').map((p) => [p.id, { ...p, gold: Number(p.gold) }])),
     ships: Object.fromEntries(unwrap(shipsRes, 'Ships').map((s) => [s.id, s])),
     marketByCity,
@@ -346,7 +358,7 @@ async function dockShips(shipIds, errors) {
  * Start the trip home for each ship. If one can't be created, sweepStuckShips
  * sets that ship READY with its cargo aboard.
  */
-async function sendShipsHome(trades, { players, ships }, errors) {
+async function sendShipsHome(trades, { players, ships, scalar }, day, errors) {
   if (trades.length === 0) return
   try {
     const cityIds = [...new Set(trades.flatMap((t) => [t.target_city_id, players[t.player_id]?.home_port_id]).filter(Boolean))]
@@ -361,14 +373,14 @@ async function sendShipsHome(trades, { players, ships }, errors) {
         log.warn({ transactionId: trade.id, shipId: trade.ship_id }, 'Could not build a return trip: ship or city location missing')
         continue
       }
-      const days = travelDays(locations[trade.target_city_id], locations[homeId], ship.speed)
+      const days = travelDays(locations[trade.target_city_id], locations[homeId], ship.speed * scalar)
       trips.set(trade.ship_id, {
         player_id: trade.player_id,
         ship_id: trade.ship_id,
         transaction_type: 'TRANSFER',
         actions: { action: [{ type: 'return' }] },
         target_city_id: homeId,
-        scheduled_date: scheduledDate(days),
+        arrives_on_day: day + days,
         status: 'PENDING',
       })
     }
@@ -410,4 +422,4 @@ async function sweepStuckShips() {
   }
 }
 
-module.exports = { checkPlan, settle, previewTrip, sendShip, runTransactionProcessing }
+module.exports = { checkPlan, settle, previewTrip, sendShip, runTransactionProcessing, recoverInterruptedTrades }
