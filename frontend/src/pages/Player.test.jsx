@@ -150,6 +150,23 @@ describe('who can open what', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/auth'))
   })
 
+  it('shows the password on request, and makes signing up look different', async () => {
+    browser.session = null
+    await open('/auth')
+    const password = await screen.findByLabelText('Password')
+    expect(password.type).toBe('password')
+    await click('Show password')
+    expect(password.type).toBe('text')
+    await click('Hide password')
+    expect(password.type).toBe('password')
+
+    const page = (await screen.findByRole('heading', { name: 'Sign In' })).closest('.min-h-screen')
+    expect(page.className).toContain('bg-gray-100')
+    await click('Sign Up')
+    await screen.findByRole('heading', { name: 'Create Account' })
+    expect(page.className).toContain('bg-slate-600')
+  })
+
   it('sends players who have started away from onboarding', async () => {
     await open('/onboarding')
     await screen.findByText('100 Gold')
