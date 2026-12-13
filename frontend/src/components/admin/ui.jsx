@@ -75,6 +75,29 @@ export function Panel({ title, help, children }) {
   )
 }
 
+/** The red section at the end of a page, for actions that affect a whole player or the whole game. Holds DangerActions. */
+export function DangerZone({ children }) {
+  return (
+    <section className="mb-8" aria-label="Danger zone">
+      <h3 className="text-lg font-semibold text-red-700">Danger zone</h3>
+      <div className="mt-3 divide-y divide-red-200 rounded-md border border-red-300 bg-red-50">{children}</div>
+    </section>
+  )
+}
+
+/** One action in a DangerZone: what it does, with its button beside it. */
+export function DangerAction({ title, help, children }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="min-w-0 flex-1 basis-64 text-sm">
+        <p className="font-semibold text-gray-800">{title}</p>
+        <p className="text-gray-600">{help}</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
 /** One thing in a list, with its buttons below it. */
 export function Card({ title, badges = [], actions, children }) {
   return (

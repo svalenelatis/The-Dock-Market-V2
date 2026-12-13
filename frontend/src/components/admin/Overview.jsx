@@ -2,7 +2,7 @@ import { useState } from 'react'
 import AdminForm from './AdminForm'
 import ClockWidget from './ClockWidget'
 import { useAdminApi, useAdminData } from './useAdmin'
-import { Opens, Panel, Waiting } from './ui'
+import { DangerAction, DangerZone, Opens, Panel, Waiting } from './ui'
 
 export default function Overview() {
   const api = useAdminApi()
@@ -33,26 +33,28 @@ export default function Overview() {
         )}
       </Panel>
 
-      <Panel title="Start over">
-        <Opens label="Reset the game">
-          {(close) => (
-            <>
-              <div className="mb-3 space-y-2 text-sm text-gray-600">
-                <p><b>Deletes for every player:</b> gold, items, ships, cargo, factories and trades. Events and temporary price overrides end.</p>
-                <p><b>Keeps:</b> accounts, admins, home ports, cities, items, permanent tags and overrides, and settings.</p>
-                <p>Prices return to base, players go through onboarding again, and the clock waits on day 1 until you resume it. This can't be undone.</p>
-              </div>
-              <AdminForm
-                fields={[{ name: 'confirm', label: 'Type RESET to confirm', autoComplete: 'off' }]}
-                submitLabel="Delete and start over"
-                variant="danger"
-                onCancel={close}
-                onSubmit={async (values) => { await reset(values); close() }}
-              />
-            </>
-          )}
-        </Opens>
-      </Panel>
+      <DangerZone>
+        <DangerAction title="Start over" help="Deletes every player's progress and goes back to day 1. This can't be undone.">
+          <Opens label="Reset the game" variant="danger">
+            {(close) => (
+              <>
+                <div className="mb-3 space-y-2 text-sm text-gray-600">
+                  <p><b>Deletes for every player:</b> gold, items, ships, cargo, factories and trades. Events and temporary price overrides end.</p>
+                  <p><b>Keeps:</b> accounts, admins, home ports, cities, items, permanent tags and overrides, and settings.</p>
+                  <p>Prices return to base, players go through onboarding again, and the clock waits on day 1 until you resume it. This can't be undone.</p>
+                </div>
+                <AdminForm
+                  fields={[{ name: 'confirm', label: 'Type RESET to confirm', autoComplete: 'off' }]}
+                  submitLabel="Delete and start over"
+                  variant="danger"
+                  onCancel={close}
+                  onSubmit={async (values) => { await reset(values); close() }}
+                />
+              </>
+            )}
+          </Opens>
+        </DangerAction>
+      </DangerZone>
     </>
   )
 }

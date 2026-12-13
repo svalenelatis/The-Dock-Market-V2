@@ -1,6 +1,6 @@
 import AdminForm from './AdminForm'
 import { useAdminApi, useAdminData } from './useAdmin'
-import { ActionButton, Card, Opens, Panel, Waiting } from './ui'
+import { ActionButton, Card, DangerAction, DangerZone, Opens, Panel, Waiting } from './ui'
 
 // Taking more than they have leaves zero
 const AMOUNT = { name: 'amount', label: 'Amount to add, or negative to take', type: 'number' }
@@ -80,21 +80,28 @@ export default function PlayerDetail({ id, onChanged, onDeleted }) {
         </Opens>
       </Panel>
 
-      <Panel title="Account">
-        <div className="flex flex-wrap items-start gap-2">
-          {p.archived
-            ? <ActionButton onAction={() => send('POST', `/players/${id}/unarchive`)}>Bring back from archive</ActionButton>
-            : <ActionButton
-                confirm={{ title: 'Archive this player?', message: 'They can\'t act and their factories pause. Ships at sea finish their trips. You can bring them back.' }}
-                onAction={() => send('POST', `/players/${id}/archive`)}
-              >Archive</ActionButton>}
+      <DangerZone>
+        {p.archived ? (
+          <DangerAction title="Bring this player back" help="They can play again, and their factories start running.">
+            <ActionButton onAction={() => send('POST', `/players/${id}/unarchive`)}>Bring back from archive</ActionButton>
+          </DangerAction>
+        ) : (
+          <DangerAction title="Archive this player" help="They can't act and their factories pause. You can bring them back.">
+            <ActionButton
+              variant="danger"
+              confirm={{ title: 'Archive this player?', message: 'They can\'t act and their factories pause. Ships at sea finish their trips. You can bring them back.' }}
+              onAction={() => send('POST', `/players/${id}/archive`)}
+            >Archive</ActionButton>
+          </DangerAction>
+        )}
+        <DangerAction title="Delete this player" help="Permanently deletes the player and everything they own. This can't be undone.">
           <ActionButton
             variant="danger"
             confirm={{ title: `Delete ${p.email}?`, message: 'This permanently deletes the player and everything they own. They can still sign in, but can\'t play again. Archive them instead if you might change your mind.' }}
             onAction={async () => { await api(`/players/${id}`, { method: 'DELETE' }); onDeleted() }}
           >Delete player</ActionButton>
-        </div>
-      </Panel>
+        </DangerAction>
+      </DangerZone>
     </div>
   )
 }

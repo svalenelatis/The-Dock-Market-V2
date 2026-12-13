@@ -142,6 +142,7 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 - Build forms with [AdminForm.jsx](../frontend/src/components/admin/AdminForm.jsx). It sends each field in its real type, so numbers aren't sent as text.
 - Read with `useAdminData` and change with `useAdminApi`, both in [useAdmin.js](../frontend/src/components/admin/useAdmin.js). After a change, call `reload()` instead of using the response as the new data.
 - Use `ActionButton` in [ui.jsx](../frontend/src/components/admin/ui.jsx) for buttons that change something, with `confirm` if it can't be undone.
+- Put actions that affect a whole player or the whole game in a `DangerZone`, at the end of the page.
 - Add a test to `Admin.test.jsx` for each new form.
 
 **In the routes:**
