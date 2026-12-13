@@ -21,39 +21,6 @@ export default function Market() {
 
   return (
     <>
-      <Panel title="Prices" help="Prices follow stock: less than normal makes an item expensive, more makes it cheap. Setting a price changes the stock to match, and both move back toward normal from the next day. For a lasting change, add a market event.">
-        <select aria-label="City" value={cityId} onChange={(e) => setCityId(e.target.value)} className="rounded-md border border-gray-300 px-3 py-2 text-sm">
-          <option value="">Choose a city...</option>
-          {cities.data.map((c) => <option key={c.id} value={c.id}>{c.name}{!c.active && ' (retired)'}</option>)}
-        </select>
-        {cityId && <Waiting on={[prices]} />}
-        {prices.data && (
-          <table className="w-full text-left text-sm text-gray-600">
-            <thead className="bg-gray-50">
-              <tr>{['Item', 'Base price', 'Stock', 'Price now', 'Target', 'Set price'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200">
-              {prices.data.map((p) => (
-                <tr key={p.item_id}>
-                  <td className="px-3 py-2 font-medium text-gray-800">{p.name}{!p.active && ' (retired)'}</td>
-                  <td className="px-3 py-2">{p.base_price}</td>
-                  <td className="px-3 py-2">{p.stock} of {p.normal_stock}</td>
-                  <td className="px-3 py-2">{p.price}</td>
-                  <td className="px-3 py-2">{p.active ? p.target : 'Not moving'}</td>
-                  <td className="px-3 py-2">
-                    <AdminForm
-                      key={cityId} inline clears submitLabel="Set"
-                      fields={[{ name: 'price', label: <span className="sr-only">New price of {p.name}</span>, type: 'number', min: 0.01, max: 1000000 }]}
-                      onSubmit={(body) => send('PUT', `/market/${cityId}/${p.item_id}`, body)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Panel>
-
       <Panel title="Market events" help="An event you make for one city. It changes supply and demand there for as long as it lasts, and prices follow over a few days.">
         {overrides.data.length === 0 && <p className="text-sm text-gray-500">There are no market events.</p>}
         {overrides.data.map((o) => (
@@ -86,6 +53,39 @@ export default function Market() {
             />
           )}
         </Opens>
+      </Panel>
+
+      <Panel title="Prices" help="Prices follow stock: less than normal makes an item expensive, more makes it cheap. Setting a price changes the stock to match, and both move back toward normal from the next day. For a lasting change, add a market event above.">
+        <select aria-label="City" value={cityId} onChange={(e) => setCityId(e.target.value)} className="rounded-md border border-gray-300 px-3 py-2 text-sm">
+          <option value="">Choose a city...</option>
+          {cities.data.map((c) => <option key={c.id} value={c.id}>{c.name}{!c.active && ' (retired)'}</option>)}
+        </select>
+        {cityId && <Waiting on={[prices]} />}
+        {prices.data && (
+          <table className="w-full text-left text-sm text-gray-600">
+            <thead className="bg-gray-50">
+              <tr>{['Item', 'Base price', 'Stock', 'Price now', 'Target', 'Set price'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {prices.data.map((p) => (
+                <tr key={p.item_id}>
+                  <td className="px-3 py-2 font-medium text-gray-800">{p.name}{!p.active && ' (retired)'}</td>
+                  <td className="px-3 py-2">{p.base_price}</td>
+                  <td className="px-3 py-2">{p.stock} of {p.normal_stock}</td>
+                  <td className="px-3 py-2">{p.price}</td>
+                  <td className="px-3 py-2">{p.active ? p.target : 'Not moving'}</td>
+                  <td className="px-3 py-2">
+                    <AdminForm
+                      key={cityId} inline clears submitLabel="Set"
+                      fields={[{ name: 'price', label: <span className="sr-only">New price of {p.name}</span>, type: 'number', min: 0.01, max: 1000000 }]}
+                      onSubmit={(body) => send('PUT', `/market/${cityId}/${p.item_id}`, body)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </Panel>
     </>
   )
