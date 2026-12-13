@@ -5,9 +5,11 @@ import { formatGold, sortPriceEntries } from '../../lib/formatters'
  * Modal dialog showing a city's price sheet.
  * Implements focus trapping, Escape key close, and backdrop click close.
  *
- * @param {{ cityName: string, prices: Array<{itemName: string, price: number, active?: boolean}>, onClose: () => void }} props
+ * @param {{ cityName: string, prices: Array<{itemName: string, price: number, active?: boolean}>, onClose: () => void,
+ *   trade?: { onSend: () => void, unavailable?: string|false } }} props
+ *   trade: offer to send a ship here. `unavailable` greys the button out and says why.
  */
-export default function PriceModal({ cityName, prices, onClose }) {
+export default function PriceModal({ cityName, prices, onClose, trade }) {
   const modalRef = useRef(null)
   const closeButtonRef = useRef(null)
   const titleId = 'price-modal-title'
@@ -83,6 +85,18 @@ export default function PriceModal({ cityName, prices, onClose }) {
           <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {cityName}
           </h2>
+          {trade && (
+            <div className="ml-auto mr-3 flex items-center gap-2">
+              {trade.unavailable && <span className="text-xs text-gray-500">{trade.unavailable}</span>}
+              <button
+                onClick={trade.onSend}
+                disabled={Boolean(trade.unavailable)}
+                className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Send a ship here
+              </button>
+            </div>
+          )}
           <button
             ref={closeButtonRef}
             onClick={onClose}

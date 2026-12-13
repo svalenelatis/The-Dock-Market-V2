@@ -306,6 +306,33 @@ describe('playing', () => {
     await waitFor(() => expect(prices.queryByText('30 gold')).toBeNull())
   })
 
+  it('starts a trip from the map, with the city and the only ship in port chosen', async () => {
+    const send = async () => {
+      await click('Port')
+      const dialog = within(await screen.findByRole('dialog', { hidden: true }))
+      return dialog.findByRole('button', { name: 'Send a ship here', hidden: true })
+    }
+    await open('/market')
+    fireEvent.click(await send())
+    await waitFor(() => expect(router.state.location.pathname).toBe('/transactions'))
+    expect((await screen.findByLabelText('Destination City')).value).toBe('c2')
+    expect(screen.getByLabelText('Ship').value).toBe('s1')
+    cleanup()
+
+    table('ships')[0].status = 'TRAVELING'
+    await open('/market')
+    const button = await send()
+    await waitFor(() => expect(button.disabled).toBe(true))
+    expect(screen.getByText('All your ships are at sea')).not.toBeNull()
+    cleanup()
+
+    browser.session = null // visitors see prices only
+    await open('/market')
+    await click('Port')
+    await screen.findByRole('dialog', { hidden: true })
+    expect(screen.queryByRole('button', { name: 'Send a ship here', hidden: true })).toBeNull()
+  })
+
   it('shows what an admin gave the player when they open another page', async () => {
     await open('/dashboard')
     await screen.findByText('x20')
