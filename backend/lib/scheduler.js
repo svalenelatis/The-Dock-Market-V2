@@ -2,26 +2,9 @@ const cron = require('node-cron')
 const supabase = require('./supabase')
 const { createChildLogger } = require('./logger')
 const { runExclusive } = require('./jobLock')
+const { jobs: runners } = require('../game/daily-update')
 
 const log = createChildLogger('scheduler')
-
-// Lazy-load processing functions to avoid circular dependency issues at boot
-let _runners = null
-function getRunners() {
-  if (!_runners) {
-    const {
-      runMarketUpdate,
-      runTransactionProcessing,
-      runFactoryProcessing,
-    } = require('../routes/admin/daily-update')
-    _runners = {
-      transactions: runTransactionProcessing,
-      factories: runFactoryProcessing,
-      market: runMarketUpdate,
-    }
-  }
-  return _runners
-}
 
 /** Active scheduled jobs: jobName -> cron task */
 const jobs = new Map()
@@ -50,8 +33,6 @@ async function loadSchedules() {
 
     // Stop any existing jobs before reloading
     stopAll()
-
-    const runners = getRunners()
 
     for (const row of data) {
       const jobName = row.key.replace('cron_', '') // e.g. "transactions"

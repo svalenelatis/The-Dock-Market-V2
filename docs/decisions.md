@@ -28,6 +28,18 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **Only admins create ships and factories.** Player purchases are the next feature, and will reuse the admin code.
 
+**The number of actions in a trade is limited by a setting.** It defaults to 10, and admins can change it.
+
+**Retired items can be sold but not bought.** Players who hold one aren't stuck with it.
+
+**Archived players can't act and their factories pause.** Ships already at sea finish their trips, so nothing is left half done.
+
+**A failed audit log entry doesn't fail the action.** The change is already saved, so reporting a failure would be wrong. *Cost:* the audit log can miss an entry, which then appears only in the server logs.
+
+**Whole player actions run inside one database function.** Moving cargo, sending a ship and onboarding each change several rows, and the Supabase client can't group writes into a transaction. *Cost:* part of those rules is in SQL.
+
+**Factories can only use items that exist.** A factory with a misspelled item would fail to save its output on every run.
+
 **Faster schedules and instant travel are for the playtest.** They let a short test cover many trips. The official pace is one game day per 24 real hours.
 
 **Placeholder columns and settings stay.** They are listed in [game-design.md](game-design.md#planned-not-working-yet).
@@ -50,14 +62,8 @@ Move each entry up when it is built.
 
 **Moving to day numbers clears trades and temporary tags.** Old dates have no matching day number, and the game isn't live. Ships return to port with their cargo.
 
-**The number of actions in a trade is limited by a setting.** It defaults to 10, and admins can change it.
-
 **Item names can't be changed.** To rename an item, retire it and create a new one.
-
-**Archived players can't act and their factories pause.** Ships already at sea finish their trips.
 
 **Cities are retired, not deleted.** Past trades refer to them.
 
 **Resetting the game keeps accounts** and sends everyone back through onboarding, so testers don't need to sign up again.
-
-**A failed audit log entry doesn't fail the action.** The change is already saved, so reporting a failure would be wrong.

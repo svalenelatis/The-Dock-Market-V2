@@ -18,20 +18,38 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 
 | To change... | Look in |
 |---|---|
-| Market, trade settlement, factories | [daily-update.js](../backend/routes/admin/daily-update.js) |
-| Sending a ship | [transactions.js](../backend/routes/transactions.js), [Transactions.jsx](../frontend/src/pages/Transactions.jsx) |
-| Moving cargo | [inventory.js](../backend/routes/inventory.js), [Inventories.jsx](../frontend/src/pages/Inventories.jsx) |
-| New player setup | [onboarding.js](../backend/routes/onboarding.js) and the signup trigger in migration 016 |
+| Prices, tags and random events | [game/market.js](../backend/game/market.js) |
+| Sending ships, settling trades, returns | [game/trades.js](../backend/game/trades.js), [Transactions.jsx](../frontend/src/pages/Transactions.jsx) |
+| Factory production | [game/factories.js](../backend/game/factories.js) |
+| Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
+| Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 016. |
+| Game settings and their defaults | [game/settings.js](../backend/game/settings.js) |
 | Job schedules | [scheduler.js](../backend/lib/scheduler.js) and the `cron_*` rows in `configurations` |
 | Admin panel | [components/admin/](../frontend/src/components/admin/) and [routes/admin/](../backend/routes/admin/) |
 | Starting cities, items and tags | [seed.sql](../supabase/seed.sql) |
+
+## How the backend is organized
+
+**Game rules live in `backend/game/`.** Routes check the request, call a game function and send the result. Don't put rules in a route, and don't copy one: admin actions, onboarding and game jobs share the same functions.
+
+**Errors have one shape:** `{ error: "message", correlationId }`.
+
+| Helper | Use it to |
+|---|---|
+| `route(handler)` in [utils/http.js](../backend/utils/http.js) | Wrap every route, so whatever it throws reaches the error handler |
+| `UserError(message, status)` in [lib/errors.js](../backend/lib/errors.js) | Stop with a message the user may see |
+| `unwrap(result, 'Ship')` in `lib/errors.js` | Get the data from a Supabase result, or throw. Missing rows become 404 and duplicates 409. Other database errors become 500 without details. |
+| `assertValid`, `firstRow` in `utils/http.js` | Throw if a validator found problems, or if an update matched nothing |
+
+**Tests:** [fakeSupabase.js](../backend/test-utils/fakeSupabase.js) is an in-memory database for testing game code and routes. Database functions and migrations are tested on real Postgres, in memory, in [database.test.js](../backend/test-utils/database.test.js).
 
 ## Authentication
 
 1. The user signs in with Supabase Auth and the browser gets a JWT.
 2. `apiCall` sends it to the backend as a Bearer token.
 3. [middleware/auth.js](../backend/middleware/auth.js) verifies it with `getClaims()` and sets `req.userId`. It returns 401 for a bad token, or 500 if Supabase can't be reached.
-4. Admin routes also run [middleware/admin.js](../backend/middleware/admin.js), which requires a row in `admin_users` with the role `admin` or `super_admin`.
+4. Player routes also run [middleware/player.js](../backend/middleware/player.js), which loads the player into `req.player` and returns 403 if they are archived.
+5. Admin routes also run [middleware/admin.js](../backend/middleware/admin.js), which requires a row in `admin_users` with the role `admin` or `super_admin`.
 
 `getClaims()` checks the token locally when the project uses asymmetric signing keys, which is the default for new Supabase projects. With older symmetric keys it makes a server call instead.
 
@@ -53,7 +71,7 @@ The service role key must never reach the frontend.
 
 ## Background jobs
 
-[scheduler.js](../backend/lib/scheduler.js) starts with the server. It reads the `cron_*` rows from `configurations` and schedules a job for each. `cron_market` runs `runMarketUpdate`, `cron_transactions` runs `runTransactionProcessing`, and `cron_factories` runs `runFactoryProcessing`. Invalid rows are logged and skipped.
+[scheduler.js](../backend/lib/scheduler.js) starts with the server. It reads the `cron_*` rows from `configurations` and schedules a job for each: `cron_market`, `cron_transactions` and `cron_factories`. The jobs are listed in [game/daily-update.js](../backend/game/daily-update.js). Invalid rows are logged and skipped.
 
 **Schedule changes aren't picked up automatically.** Restart the backend or call `POST /api/admin/configurations/reload-schedules`, which has no button in the admin panel.
 
@@ -62,7 +80,7 @@ The service role key must never reach the frontend.
 | `POST /api/admin/daily-update` | Market, then transactions, then factories. Returns 207 if any step had errors. |
 | `POST /api/admin/daily-update/market`, `/transactions`, `/factories` | One step |
 
-Only the run-everything endpoint writes an `admin_audit_log` row. Scheduled runs and single steps appear only in the logs.
+Manual runs write an `admin_audit_log` row. Scheduled runs appear only in the logs.
 
 ### Rules every job follows
 
@@ -71,19 +89,26 @@ Only the run-everything endpoint writes an `admin_audit_log` row. Scheduled runs
 3. **Change gold and items by an amount.** Use the database functions below, so simultaneous changes add up instead of overwriting each other.
 4. **Check every write.** Trade and factory write errors are logged and returned in the result.
 
-| Function (migration 017) | Effect |
+| Function | Effect |
 |---|---|
 | `adjust_player_gold(player, delta)` | Adds to gold |
 | `adjust_player_item(player, item, delta)` | Adds to an inventory row. Never goes below 0, and the row is deleted at 0. |
 | `adjust_ship_item(ship, item, delta)` | The same for ship cargo |
+| `transfer_item` | Moves items between an inventory and docked ships |
+| `dispatch_ship` | Marks a docked ship as traveling and creates its trade |
+| `complete_onboarding` | Gives a new player their gold, ship and factory, once |
+
+The last three (migration 019) each do a whole player action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the player, which `unwrap` passes on. Only the service role can call these functions.
 
 ### How trades stay safe
 
 1. Trades still marked `EXECUTING` were left by an interrupted run. They are marked `FAILED` and never retried, because some effects may already be saved.
 2. Due `PENDING` trades are claimed by switching them to `EXECUTING` in one statement, so no trade runs twice.
 3. Each trade is calculated on a copy of the ship's cargo, in the order trades were created.
-4. Effects are saved, then the trade is marked `COMPLETED` or `FAILED`. Either way an outbound ship gets a return trip.
+4. Effects are saved, then the trade is marked `COMPLETED` with its `results`, or `FAILED` with a `failure_reason` the player can read. Either way an outbound ship gets a return trip.
 5. Any ship that isn't `READY` and has no active trade is set to `READY` with its cargo aboard. No ship can be stranded.
+
+`results` lists what happened to each action, in order: `{ type, itemName, requested, filled, price, total }`. For a trip home it lists the cargo unloaded: `{ type: "unload", itemName, filled }`. Trades settled before migration 019 have neither field.
 
 ### Shutdown
 
@@ -93,7 +118,7 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 
 - Protect them with `router.use(adminAuth)`, which is the default export of `middleware/admin.js`.
 - Validate input with [admin-validators.js](../backend/utils/admin-validators.js).
-- Record changes with `buildAuditRecord` from [audit.js](../backend/utils/audit.js), inserted into `admin_audit_log`.
+- Record changes with `recordAudit` from [audit.js](../backend/utils/audit.js), after saving them. It logs its own failures and never throws.
 
 **Price overrides have no table of their own.** Each is a city tag with `is_admin_override = true` plus an assignment to a city. The market treats it like any other tag. The flag is on `city_tags`, not on the assignment.
 
@@ -128,9 +153,11 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 |---|---|
 | `Cron complete` | A scheduled job finished |
 | `queued behind` | A job is waiting for another. This is normal. |
-| `Transaction failed`, `Failed applying transaction effects`, `Factory processing error`, `Failed writing factory results` | A player may need a manual fix |
+| `Transaction failed`, `Failed applying transaction effects`, `Failed writing factory results` | A player may need a manual fix |
 | `Stuck ship reset` | A ship was freed automatically, with its cargo aboard |
 | `left EXECUTING by an interrupted run` | A run was cut off. Check the players listed. |
+| `Audit log entry could not be saved` | An admin change was saved but not recorded. The log line has the details. |
+| `is missing or invalid; using the default` | A game setting needs fixing |
 | `PGRST303 ... retrying` | The PostgREST clock bug is back. See below. |
 
 **"JWT issued at future" (PGRST303):** hosted PostgREST before 14.18 rejects valid requests at random. [lib/supabase.js](../backend/lib/supabase.js) retries them, which is safe because rejected requests never ran. Keep the retry until the project is confirmed to be on 14.18 or later.

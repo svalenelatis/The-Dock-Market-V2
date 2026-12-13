@@ -93,7 +93,7 @@ export default function ShipInventoryInline({ ship, isExpanded, onToggle, token 
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setAddError(data.error || data.errors?.join(', ') || 'Failed to add item')
+        setAddError(data.error || 'Failed to add item')
         return
       }
 
@@ -133,7 +133,7 @@ export default function ShipInventoryInline({ ship, isExpanded, onToggle, token 
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setEditError(data.error || data.errors?.join(', ') || 'Failed to update item')
+        setEditError(data.error || 'Failed to update item')
         return
       }
 

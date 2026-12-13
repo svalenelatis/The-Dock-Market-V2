@@ -13,7 +13,6 @@ Work that isn't scheduled. Remove items when they are done.
 ## Game balance
 
 - Can a player go broke with no income? Check starting gold, and factories that are given inputs.
-- Should a trade check that an item can be sold in a city before the ship leaves? Today it fails on arrival.
 
 ## Scale
 

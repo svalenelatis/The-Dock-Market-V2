@@ -49,7 +49,7 @@ Each stage ends with passing tests and a working game on `main`. Before any stag
 
 **Done when:** tests and the local build pass, and every remaining doc matches the code. The test count will drop, because 39 tests for dead code go here and 14 more go in stage 5.
 
-## Stage 2: Shared game code
+## Stage 2: Shared game code (done)
 
 Game rules move to `backend/game/`. Routes only check the request, call a game function and send the result.
 
@@ -61,26 +61,28 @@ Game rules move to `backend/game/`. Routes only check the request, call a game f
 | `travel` | The only copy of the travel formula | Trades, travel preview |
 | `assets` | Give or remove gold, items, ships and factories | Admin, onboarding, later purchases |
 
-- [ ] Write tests for the market step before moving it
-- [ ] Move the code without changing behavior. Existing tests must pass, with only import paths changed.
-- [ ] Keep the price calculation as a pure function, so player effects can be added later
-- [ ] Add one wrapper for route errors, one error response shape and one audit helper. An audit failure is logged, and never reports a saved change as failed.
+- [x] Write tests for the market step before moving it
+- [x] Move the code without changing behavior. Existing tests must pass, with only import paths changed.
+- [x] Keep the price calculation as a pure function, so player effects can be added later
+- [x] Add one wrapper for route errors, one error response shape and one audit helper. An audit failure is logged, and never reports a saved change as failed.
 
 **Fixes made during the move**
-- [ ] **Transfers:** one `transfer_item` database function replaces the three copies and prevents duplicated items
-- [ ] **Sending a ship:** claim the ship first, so a double click can't send it twice
-- [ ] **Onboarding:** can only complete once, and leaves nothing behind if it fails
-- [ ] **Trade results:** save the actual quantity and price of each action, and a reason if the trade failed
-- [ ] **Factory inputs:** store one list format, and convert existing rows
-- [ ] **Deleted tags** stop affecting prices, and **retired items** can't be bought
-- [ ] **Archived players** can't act and their factories pause. Ships already at sea finish their trips.
-- [ ] `random_tag_chance` is used instead of the fixed 25%
-- [ ] **Actions per trade:** add a `max_trade_actions` setting, default 10. The backend enforces it, the trade form shows it, and only whole numbers of 1 or more are accepted.
-- [ ] **Random events:** if a city has an inactive row for the chosen tag, the whole batch of new events fails silently. Reuse that row instead.
-- [ ] **Factories page:** read the list format before any rows are converted. `parseRequirements` in `Factories.jsx` can't, and the page would crash.
-- [ ] **Validation errors:** `apiCall` reads only `error`, but 23 responses send `errors`, so admins see "Request failed with status 400". The single error shape fixes this.
+- [x] **Transfers:** one `transfer_item` database function replaces the three copies and prevents duplicated items
+- [x] **Sending a ship:** claim the ship first, so a double click can't send it twice
+- [x] **Onboarding:** can only complete once, and leaves nothing behind if it fails
+- [x] **Trade results:** save the actual quantity and price of each action, and a reason if the trade failed
+- [x] **Factory inputs:** store one list format, and convert existing rows
+- [x] **Deleted tags** stop affecting prices, and **retired items** can't be bought
+- [x] **Archived players** can't act and their factories pause. Ships already at sea finish their trips.
+- [x] `random_tag_chance` is used instead of the fixed 25%
+- [x] **Actions per trade:** add a `max_trade_actions` setting, default 10. The backend enforces it, the trade form shows it, and only whole numbers of 1 or more are accepted.
+- [x] **Random events:** if a city has an inactive row for the chosen tag, the whole batch of new events fails silently. Reuse that row instead.
+- [x] **Factories page:** read the list format before any rows are converted. `parseRequirements` in `Factories.jsx` can't, and the page would crash.
+- [x] **Validation errors:** `apiCall` reads only `error`, but 23 responses send `errors`, so admins see "Request failed with status 400". The single error shape fixes this.
 
-**Migration:** `transfer_item`, transaction results and failure reason, factory input conversion, and the `max_trade_actions` setting.
+**Done early, from stage 4:** ships with past trades can be deleted, "Expire" works on permanent price overrides, and the unused `random-events` routes are gone.
+
+**Migration (019):** `transfer_item`, transaction results and failure reason, factory input conversion, and the `max_trade_actions` setting.
 
 **Done when:** no route contains game rules, and double-submit tests pass for transfers, trades and onboarding.
 
@@ -166,13 +168,11 @@ Rebuilt one section at a time. Each section replaces its old version in the same
 | Create Price Override always fails | The form sends `{Grain: 3}`; the backend requires `{goods, tags}` (`PriceOverrideSection.jsx`) |
 | Delete City always fails | The backend has no such route |
 | City tag edits are discarded | The form sends tags to a route that ignores them, and reads `city.tags`, which the API doesn't return |
-| "Expire" does nothing to a permanent override | Cleanup only looks at non-permanent tags |
 | Saving a player's gold blanks their ships and factories until reselected | The panel replaces the player with a partial response. Home port and archive do the same. |
-| A ship with any past trade can't be deleted | `ships.js` looks for lowercase `completed` and `cancelled`; statuses are uppercase, and `FAILED` is missing |
 
 **Tasks**
 - [ ] Database: city `active` flag, reset function, and removal of browser write policies on `map_config`
-- [ ] Routes that match the sections and call `backend/game/`. Remove `random-events`, which duplicates tag assignments.
+- [ ] Routes that match the sections and call `backend/game/`
 - [ ] Build Overview, Players, Market, World, Settings and Admins, in that order
 - [ ] For every form, a test that passes its real output through the backend validator
 - [ ] Route tests for access control, gold and item changes, and reset

@@ -194,10 +194,7 @@ export default function PriceOverrideSection({ token }) {
 
       if (!res.ok) {
         const data = await res.json()
-        const errorMsg = data.errors
-          ? data.errors.join(', ')
-          : data.error || 'Failed to create price override'
-        setSubmitError(errorMsg)
+        setSubmitError(data.error || 'Failed to create price override')
         return
       }
 

@@ -10,7 +10,7 @@ import supabase from '../lib/supabase'
  * completed history below, and a multi-action modal for creating new transactions.
  */
 export default function Transactions() {
-  const { session, user } = useAuth()
+  const { session } = useAuth()
   const { data: transactions, loading: txLoading, error: txError, refetch: refetchTransactions } = useTransactions()
   const { data: ships, loading: shipsLoading } = useShips()
   const { data: player, loading: playerLoading } = usePlayer()
@@ -200,8 +200,6 @@ function TransactionTable({ rows }) {
  * so sell actions can't exceed what's available after prior actions.
  */
 function CreateTransactionModal({ session, ships, cities, items, player, onClose, onSuccess }) {
-  const { user } = useAuth()
-
   // Hydrate from sessionStorage draft if available
   const savedDraft = (() => {
     try {
@@ -232,6 +230,21 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
 
   // Current action being composed
   const [currentAction, setCurrentAction] = useState({ type: 'buy', itemName: '', quantity: 1 })
+
+  // How many actions one trade can hold. The backend enforces it.
+  const [maxActions, setMaxActions] = useState(10)
+  const atActionLimit = actions.length >= maxActions
+
+  useEffect(() => {
+    supabase
+      .from('configurations')
+      .select('value')
+      .eq('key', 'max_trade_actions')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (Number.isInteger(data?.value) && data.value > 0) setMaxActions(data.value)
+      })
+  }, [])
 
   // Submit state
   const [submitting, setSubmitting] = useState(false)
@@ -444,7 +457,7 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
   const [toast, setToast] = useState(null)
 
   function addAction() {
-    if (!currentAction.itemName || currentAction.quantity < 1) return
+    if (atActionLimit || !currentAction.itemName || currentAction.quantity < 1) return
 
     const maxQty = getMaxQuantity()
     const qty = Math.min(currentAction.quantity, maxQty)
@@ -480,7 +493,6 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
         body: {
           shipId,
           targetCityId: cityId,
-          playerId: user.id,
           actions: actions.map((a) => ({ type: a.type, itemName: a.itemName, quantity: a.quantity })),
         },
       })
@@ -617,7 +629,7 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
         {actions.length > 0 && (
           <div className="mb-4">
             <h3 className="text-sm font-semibold text-gray-600 uppercase tracking-wide mb-2">
-              Queued Actions ({actions.length})
+              Queued Actions ({actions.length} of {maxActions})
             </h3>
             <div className="space-y-2">
               {actions.map((action, i) => {
@@ -697,7 +709,7 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
                         {item.name} (have {item.quantity})
                       </option>
                     ))
-                  : (items || []).map((item) => (
+                  : (items || []).filter((item) => item.active).map((item) => (
                       <option key={item.id || item.name} value={item.name}>
                         {item.name}
                       </option>
@@ -748,18 +760,21 @@ function CreateTransactionModal({ session, ships, cities, items, player, onClose
 
             <button
               onClick={addAction}
-              disabled={!currentAction.itemName || getMaxQuantity() < 1}
+              disabled={atActionLimit || !currentAction.itemName || getMaxQuantity() < 1}
               className="w-full py-2 px-3 bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
             >
               + Add Action
             </button>
+            {atActionLimit && (
+              <p className="text-xs text-gray-500 mt-2">A trade can have at most {maxActions} actions.</p>
+            )}
           </div>
         )}
 
         {/* Submit */}
         <button
           onClick={handleSubmit}
-          disabled={submitting || !shipId || !cityId || actions.length === 0}
+          disabled={submitting || !shipId || !cityId || actions.length === 0 || actions.length > maxActions}
           className="w-full py-2 px-4 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
         >
           {submitting ? 'Submitting...' : `Submit Transaction (${actions.length} action${actions.length !== 1 ? 's' : ''})`}

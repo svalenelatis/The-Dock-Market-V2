@@ -1,49 +1,21 @@
 const { Router } = require('express')
 const adminAuth = require('../../middleware/admin')
 const supabase = require('../../lib/supabase')
+const { route } = require('../../utils/http')
 
 const router = Router()
-
 router.use(adminAuth)
 
-/**
- * GET /
- * Returns parallel count queries for players, cities, items, transactions, ships.
- */
-router.get('/', async (req, res) => {
-  try {
-    req.log.info({ module: 'admin', operation: 'getStats' }, 'Fetching admin stats')
+const TABLES = ['players', 'cities', 'items', 'transactions', 'ships']
 
-    const [playersResult, citiesResult, itemsResult, transactionsResult, shipsResult] =
-      await Promise.all([
-        supabase.from('players').select('*', { count: 'exact', head: true }),
-        supabase.from('cities').select('*', { count: 'exact', head: true }),
-        supabase.from('items').select('*', { count: 'exact', head: true }),
-        supabase.from('transactions').select('*', { count: 'exact', head: true }),
-        supabase.from('ships').select('*', { count: 'exact', head: true }),
-      ])
-
-    // Check if any query returned an error
-    const results = [playersResult, citiesResult, itemsResult, transactionsResult, shipsResult]
-    const failed = results.find((r) => r.error)
-
-    if (failed) {
-      req.log.error({ module: 'admin', operation: 'getStats', code: failed.error.code || 'UNKNOWN' }, 'Database error fetching stats')
-      return res.status(500).json({ error: 'Failed to fetch stats' })
-    }
-
-    req.log.info({ module: 'admin', operation: 'getStats', result: { players: playersResult.count, cities: citiesResult.count, items: itemsResult.count } }, 'Stats fetched successfully')
-    return res.json({
-      players: playersResult.count,
-      cities: citiesResult.count,
-      items: itemsResult.count,
-      transactions: transactionsResult.count,
-      ships: shipsResult.count,
-    })
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'getStats', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Failed to fetch stats' })
-  }
-})
+/** GET /api/admin/stats: how many rows each main table has. */
+router.get('/', route(async (req, res) => {
+  const counts = await Promise.all(TABLES.map(async (table) => {
+    const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true })
+    if (error) throw new Error(`Count ${table}: ${error.message || 'failed'}`)
+    return [table, count]
+  }))
+  res.json(Object.fromEntries(counts))
+}))
 
 module.exports = router

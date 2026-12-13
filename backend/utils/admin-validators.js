@@ -350,6 +350,7 @@ function validateFactory(body) {
  * Returns { isValid: true, errors: [] } iff:
  * - For ship_speed_scalar: value is a number between 0.1 and 10
  * - For random_tag_chance: value is a number between 0 and 1
+ * - For max_trade_actions: value is a whole number of at least 1
  * - For unknown keys: value is not null/undefined
  *
  * @param {string} key - The configuration key
@@ -366,6 +367,10 @@ function validateConfiguration(key, value) {
   } else if (key === 'random_tag_chance') {
     if (typeof value !== 'number' || isNaN(value) || value < 0 || value > 1) {
       errors.push('random_tag_chance must be a number between 0 and 1')
+    }
+  } else if (key === 'max_trade_actions') {
+    if (!Number.isInteger(value) || value < 1) {
+      errors.push('max_trade_actions must be a whole number of at least 1')
     }
   } else if (key === 'starting_player_state') {
     if (!value || typeof value !== 'object') {

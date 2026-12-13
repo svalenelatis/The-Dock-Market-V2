@@ -1,294 +1,87 @@
 const { Router } = require('express')
 const adminAuth = require('../../middleware/admin')
 const supabase = require('../../lib/supabase')
+const { UserError, unwrap } = require('../../lib/errors')
+const { assignTag } = require('../../game/market')
 const { validateCityTag, sanitizeString } = require('../../utils/admin-validators')
-const { buildAuditRecord } = require('../../utils/audit')
+const { recordAudit } = require('../../utils/audit')
+const { route, assertValid, firstRow } = require('../../utils/http')
 
 const router = Router()
-
-// All city-tag routes require admin authentication
 router.use(adminAuth)
 
-// --- GET /api/admin/city-tags ---
-// Returns all city tags ordered by name
-router.get('/', async (req, res) => {
-  try {
-    req.log.info({ module: 'admin', operation: 'listCityTags' }, 'Listing city tags')
+const EDITABLE = ['name', 'description', 'effects', 'can_be_permanent', 'can_be_event']
 
-    const { data, error } = await supabase
-      .from('city_tags')
-      .select('*')
-      .order('name', { ascending: true })
-
-    if (error) {
-      req.log.error({ module: 'admin', operation: 'listCityTags', code: error.code || 'UNKNOWN' }, 'Database error fetching city tags')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
-
-    req.log.info({ module: 'admin', operation: 'listCityTags', result: { count: data.length } }, 'City tags listed successfully')
-    return res.status(200).json(data)
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'listCityTags', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
+/** The editable fields that were sent, cleaned up. */
+function tagFields(body) {
+  const fields = Object.fromEntries(EDITABLE.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]))
+  for (const key of ['name', 'description']) {
+    if (fields[key] !== undefined) fields[key] = sanitizeString(fields[key])
   }
-})
+  return fields
+}
 
-// --- POST /api/admin/city-tags ---
-// Validates, sanitizes, inserts, and logs audit trail
-router.post('/', async (req, res) => {
-  try {
-    req.log.info({ module: 'admin', operation: 'createCityTag' }, 'Creating city tag')
+/** GET /api/admin/city-tags */
+router.get('/', route(async (req, res) => {
+  res.json(unwrap(await supabase.from('city_tags').select('*').order('name', { ascending: true }), 'City tags'))
+}))
 
-    const body = req.body
+/** POST /api/admin/city-tags */
+router.post('/', route(async (req, res) => {
+  assertValid(validateCityTag(req.body))
+  const fields = tagFields(req.body)
+  const tag = unwrap(await supabase.from('city_tags').insert(fields).select().single(), 'City tag')
+  await recordAudit(req, 'CREATE', 'city_tag', tag.id, fields)
+  res.status(201).json(tag)
+}))
 
-    // Validate payload
-    const { isValid, errors } = validateCityTag(body)
-    if (!isValid) {
-      req.log.warn({ module: 'admin', operation: 'createCityTag', field: 'body', reason: errors.join(', ') }, 'Validation failed')
-      return res.status(400).json({ errors })
-    }
+/** PUT /api/admin/city-tags/:id. Fields that aren't sent stay as they are. */
+router.put('/:id', route(async (req, res) => {
+  const { id } = req.params
+  const existing = unwrap(await supabase.from('city_tags').select('*').eq('id', id).single(), 'City tag')
+  assertValid(validateCityTag({ ...existing, ...req.body }))
+  const fields = tagFields(req.body)
+  if (Object.keys(fields).length === 0) throw new UserError('No fields to update')
+  const tag = unwrap(await supabase.from('city_tags').update(fields).eq('id', id).select().single(), 'City tag')
+  await recordAudit(req, 'UPDATE', 'city_tag', id, fields)
+  res.json(tag)
+}))
 
-    // Sanitize name and description
-    const sanitizedData = {
-      ...body,
-      name: sanitizeString(body.name),
-      description: sanitizeString(body.description),
-    }
+/** DELETE /api/admin/city-tags/:id. The tag is kept but stops affecting prices. */
+router.delete('/:id', route(async (req, res) => {
+  const { id } = req.params
+  firstRow(unwrap(await supabase.from('city_tags').update({ active: false }).eq('id', id).select('id'), 'City tag'), 'City tag')
+  await recordAudit(req, 'DELETE', 'city_tag', id)
+  res.json({ message: 'City tag deleted' })
+}))
 
-    // Insert into city_tags table
-    const { data, error } = await supabase
-      .from('city_tags')
-      .insert(sanitizedData)
-      .select()
-      .single()
+/** GET /api/admin/city-tags/assignments: which cities have which tags now. */
+router.get('/assignments', route(async (req, res) => {
+  res.json(unwrap(await supabase
+    .from('city_tag_assignments')
+    .select('id, city_id, tag_id, is_permanent, expires_at, active, assigned_at, cities(name), city_tags(name, description)')
+    .eq('active', true)
+    .order('assigned_at', { ascending: false }), 'City tags'))
+}))
 
-    if (error) {
-      req.log.error({ module: 'admin', operation: 'createCityTag', code: error.code || 'UNKNOWN' }, 'Database error creating city tag')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
+/** POST /api/admin/city-tags/assignments. Body: { city_id, tag_id, is_permanent, expires_at } */
+router.post('/assignments', route(async (req, res) => {
+  const { city_id, tag_id, is_permanent, expires_at } = req.body
+  if (!city_id) throw new UserError('city_id is required')
+  if (!tag_id) throw new UserError('tag_id is required')
+  if (!is_permanent && !expires_at) throw new UserError('expires_at is required for temporary tags')
 
-    // Audit logging
-    const auditRecord = buildAuditRecord(req.userId, 'CREATE', 'city_tag', data.id, sanitizedData)
-    await supabase.from('admin_audit_log').insert(auditRecord)
+  const assignment = await assignTag({ cityId: city_id, tagId: tag_id, isPermanent: Boolean(is_permanent), expiresAt: expires_at })
+  await recordAudit(req, 'CREATE', 'city_tag_assignment', assignment.id, assignment)
+  res.status(201).json(assignment)
+}))
 
-    req.log.info({ module: 'admin', operation: 'createCityTag', result: { tagId: data.id, name: sanitizedData.name } }, 'City tag created successfully')
-    return res.status(201).json(data)
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'createCityTag', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-// --- PUT /api/admin/city-tags/:id ---
-// Validates merged result, sanitizes, updates, logs audit trail
-router.put('/:id', async (req, res) => {
-  try {
-    const { id } = req.params
-    const body = req.body
-    req.log.info({ module: 'admin', operation: 'updateCityTag', tagId: id }, 'Updating city tag')
-
-    // Fetch existing record to merge with updates
-    const { data: existing, error: fetchError } = await supabase
-      .from('city_tags')
-      .select('*')
-      .eq('id', id)
-      .single()
-
-    // Non-existent ID returns 404
-    if (fetchError || !existing) {
-      return res.status(404).json({ error: 'City tag not found' })
-    }
-
-    // Merge existing data with update payload for validation
-    const merged = { ...existing, ...body }
-
-    // Validate merged result
-    const { isValid, errors } = validateCityTag(merged)
-    if (!isValid) {
-      req.log.warn({ module: 'admin', operation: 'updateCityTag', field: 'body', reason: errors.join(', ') }, 'Validation failed')
-      return res.status(400).json({ errors })
-    }
-
-    // Sanitize name and description
-    const sanitizedData = {
-      ...body,
-    }
-    if (body.name !== undefined) {
-      sanitizedData.name = sanitizeString(body.name)
-    }
-    if (body.description !== undefined) {
-      sanitizedData.description = sanitizeString(body.description)
-    }
-
-    // Update the record
-    const { data, error } = await supabase
-      .from('city_tags')
-      .update(sanitizedData)
-      .eq('id', id)
-      .select()
-      .single()
-
-    if (error) {
-      req.log.error({ module: 'admin', operation: 'updateCityTag', code: error.code || 'UNKNOWN' }, 'Database error updating city tag')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
-
-    // Audit logging
-    const auditRecord = buildAuditRecord(req.userId, 'UPDATE', 'city_tag', id, sanitizedData)
-    await supabase.from('admin_audit_log').insert(auditRecord)
-
-    req.log.info({ module: 'admin', operation: 'updateCityTag', result: { tagId: id } }, 'City tag updated successfully')
-    return res.status(200).json(data)
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'updateCityTag', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-// --- DELETE /api/admin/city-tags/:id ---
-// Soft-deletes by setting active=false
-router.delete('/:id', async (req, res) => {
-  try {
-    const { id } = req.params
-    req.log.info({ module: 'admin', operation: 'deleteCityTag', tagId: id }, 'Deleting city tag')
-
-    // Check if the record exists
-    const { data: existing, error: fetchError } = await supabase
-      .from('city_tags')
-      .select('id')
-      .eq('id', id)
-      .single()
-
-    // Non-existent ID returns 404
-    if (fetchError || !existing) {
-      return res.status(404).json({ error: 'City tag not found' })
-    }
-
-    // Soft-delete (set active=false)
-    const { error } = await supabase
-      .from('city_tags')
-      .update({ active: false })
-      .eq('id', id)
-
-    if (error) {
-      req.log.error({ module: 'admin', operation: 'deleteCityTag', code: error.code || 'UNKNOWN' }, 'Database error deleting city tag')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
-
-    // Audit logging
-    const auditRecord = buildAuditRecord(req.userId, 'DELETE', 'city_tag', id, { active: false })
-    await supabase.from('admin_audit_log').insert(auditRecord)
-
-    req.log.info({ module: 'admin', operation: 'deleteCityTag', result: { tagId: id } }, 'City tag deleted successfully')
-    return res.status(200).json({ message: 'City tag deleted' })
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'deleteCityTag', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-// ============================================================
-// CITY TAG ASSIGNMENTS SUB-ROUTES
-// ============================================================
-
-// GET /assignments — List all active city tag assignments with joined city and tag info
-router.get('/assignments', async (req, res) => {
-  try {
-    req.log.info({ module: 'admin', operation: 'listAssignments' }, 'Listing city tag assignments')
-
-    const { data, error } = await supabase
-      .from('city_tag_assignments')
-      .select('id, city_id, tag_id, is_permanent, expires_at, active, assigned_at, cities(name), city_tags(name, description)')
-      .eq('active', true)
-      .order('assigned_at', { ascending: false })
-
-    if (error) {
-      req.log.error({ module: 'admin', operation: 'listAssignments', code: error.code || 'UNKNOWN' }, 'Database error fetching assignments')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
-
-    return res.status(200).json(data)
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'listAssignments', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-// POST /assignments — Create a new city tag assignment
-router.post('/assignments', async (req, res) => {
-  try {
-    const { city_id, tag_id, is_permanent, expires_at } = req.body
-    req.log.info({ module: 'admin', operation: 'createAssignment', city_id, tag_id }, 'Creating city tag assignment')
-
-    if (!city_id) {
-      return res.status(400).json({ error: 'city_id is required' })
-    }
-    if (!tag_id) {
-      return res.status(400).json({ error: 'tag_id is required' })
-    }
-    if (!is_permanent && !expires_at) {
-      return res.status(400).json({ error: 'expires_at is required for non-permanent assignments' })
-    }
-
-    const { data, error } = await supabase
-      .from('city_tag_assignments')
-      .insert({
-        city_id,
-        tag_id,
-        is_permanent: !!is_permanent,
-        expires_at: is_permanent ? null : expires_at,
-        active: true,
-      })
-      .select('id, city_id, tag_id, is_permanent, expires_at, active, assigned_at')
-      .single()
-
-    if (error) {
-      if (error.code === '23505') {
-        return res.status(409).json({ error: 'This tag is already assigned to this city' })
-      }
-      req.log.error({ module: 'admin', operation: 'createAssignment', code: error.code || 'UNKNOWN' }, 'Database error creating assignment')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
-
-    const auditRecord = buildAuditRecord(req.userId, 'CREATE', 'city_tag_assignment', data.id, { city_id, tag_id, is_permanent })
-    await supabase.from('admin_audit_log').insert(auditRecord)
-
-    return res.status(201).json(data)
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'createAssignment', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-// DELETE /assignments/:id — Remove a city tag assignment
-router.delete('/assignments/:id', async (req, res) => {
-  try {
-    const { id } = req.params
-    req.log.info({ module: 'admin', operation: 'deleteAssignment', assignmentId: id }, 'Deleting city tag assignment')
-
-    const { data, error } = await supabase
-      .from('city_tag_assignments')
-      .delete()
-      .eq('id', id)
-      .select()
-
-    if (error) {
-      req.log.error({ module: 'admin', operation: 'deleteAssignment', code: error.code || 'UNKNOWN' }, 'Database error deleting assignment')
-      return res.status(500).json({ error: 'Internal server error' })
-    }
-
-    if (!data || data.length === 0) {
-      return res.status(404).json({ error: 'Assignment not found' })
-    }
-
-    const auditRecord = buildAuditRecord(req.userId, 'DELETE', 'city_tag_assignment', id, { id })
-    await supabase.from('admin_audit_log').insert(auditRecord)
-
-    return res.status(200).json(data[0])
-  } catch (err) {
-    req.log.error({ module: 'admin', operation: 'deleteAssignment', err }, 'Unexpected error')
-    return res.status(500).json({ error: 'Internal server error' })
-  }
-})
+/** DELETE /api/admin/city-tags/assignments/:id */
+router.delete('/assignments/:id', route(async (req, res) => {
+  const assignment = firstRow(unwrap(await supabase
+    .from('city_tag_assignments').delete().eq('id', req.params.id).select(), 'Assignment'), 'Assignment')
+  await recordAudit(req, 'DELETE', 'city_tag_assignment', assignment.id, assignment)
+  res.json(assignment)
+}))
 
 module.exports = router

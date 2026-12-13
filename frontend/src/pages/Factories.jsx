@@ -50,9 +50,8 @@ export default function Factories() {
 function FactoryCard({ factory }) {
   const { factory_type, input_requirements, output_production, active } = factory
 
-  // Parse input costs
-  const inputs = parseRequirements(input_requirements)
-  const output = parseOutput(output_production)
+  const inputs = Array.isArray(input_requirements) ? input_requirements : []
+  const output = output_production?.item ? output_production : null
 
   return (
     <div className="bg-white rounded-lg shadow overflow-hidden">
@@ -119,48 +118,4 @@ function FactoryCard({ factory }) {
       </div>
     </div>
   )
-}
-
-/**
- * Parse input_requirements JSONB into a list of { item, quantity } objects.
- * Handles both object format { "Grain": 2, "Water": 1 } and single-item format { "item": "Grain", "quantity": 5 }.
- * Also handles stringified JSON (from malformed DB entries).
- */
-function parseRequirements(input) {
-  let data = input
-  if (typeof data === 'string') {
-    try { data = JSON.parse(data) } catch { return [] }
-  }
-  if (!data || (typeof data === 'object' && Object.keys(data).length === 0)) {
-    return []
-  }
-  // Single-item format: { item, quantity }
-  if (data.item) {
-    return [{ item: data.item, quantity: data.quantity || 1 }]
-  }
-  // Object format: { "Grain": 2, "Water": 1 }
-  return Object.entries(data).map(([item, quantity]) => ({ item, quantity }))
-}
-
-/**
- * Parse output_production JSONB into { item, quantity } or null.
- * Also handles stringified JSON (from malformed DB entries).
- */
-function parseOutput(output) {
-  let data = output
-  if (typeof data === 'string') {
-    try { data = JSON.parse(data) } catch { return null }
-  }
-  if (!data || (typeof data === 'object' && Object.keys(data).length === 0)) {
-    return null
-  }
-  if (data.item) {
-    return { item: data.item, quantity: data.quantity || 1 }
-  }
-  // Fallback: first key-value pair
-  const entries = Object.entries(data)
-  if (entries.length > 0) {
-    return { item: entries[0][0], quantity: entries[0][1] }
-  }
-  return null
 }

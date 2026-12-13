@@ -30,10 +30,12 @@ Every trip is home → city → home. Players can't buy ships or factories yet; 
 
 ## Trading
 
-- A trade is a list of buys and sells, carried out in order.
+- A trade is a list of buys and sells, carried out in order. The `max_trade_actions` setting limits how many, 10 by default.
 - **When sending:** the ship must be docked, must hold what it sells, and must have room for what it buys. Gold isn't checked or reserved.
 - **On arrival:** prices are the city's current prices, not the ones seen when sending.
 - **Partial purchases:** if gold is short, the ship buys as many as it can afford. The trade still counts as completed.
+- The trade records what was bought and sold, and at what price. Players can't see that yet.
+- **Retired items** can be sold but not bought. If one is retired while a ship is on its way to buy it, the ship buys none.
 - If an action is invalid on arrival, such as an item with no price there, the whole trade fails with no effect and the ship sails home.
 - Player trades don't move prices, and cities have unlimited stock.
 
@@ -60,8 +62,10 @@ Tags are the only thing that changes demand. A tag can affect named items (`good
 | Kind | How it is assigned |
 |---|---|
 | City trait | Permanent, such as Katu being Industrial |
-| Random event | On each market run, each city has a 25% chance of one. It lasts 3–7 days. |
+| Random event | On each market run, each city has a chance of one, set by `random_tag_chance` (25% by default). It lasts 3–7 days. |
 | Price override | Created by an admin for one city |
+
+A deleted tag stops affecting prices, even in cities that still have it. Retired items keep their last price.
 
 ## Factories
 
@@ -69,6 +73,10 @@ Tags are the only thing that changes demand. A tag can affect named items (`good
 - If any input is missing, the factory skips that run. It never produces a partial amount.
 - Inputs and outputs can be items or `Gold`.
 - A player's factories run one after another, so one can use what another just produced.
+
+## Archived players
+
+An archived player can't trade, move cargo or finish onboarding, and their factories pause. Ships already at sea finish their trips.
 
 ## Starting state
 
@@ -83,4 +91,3 @@ These exist in the database but have no effect on the game. They are kept on pur
 | `items.components` | Crafting recipes for factories |
 | `ships.current_city_id` | Trips with more than one stop |
 | `ship_speed_scalar` setting | Adjusting every ship's speed at once |
-| `random_tag_chance` setting | Replacing the fixed 25% event chance |

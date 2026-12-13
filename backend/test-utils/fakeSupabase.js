@@ -1,27 +1,32 @@
 /**
- * Minimal in-memory stand-in for the Supabase client, for tests of the daily
- * game processing. Supports the query shapes used in routes/admin/daily-update.js:
+ * Minimal in-memory stand-in for the Supabase client, for testing game code
+ * without a database. Supports the query shapes used in backend/game:
  *
- *   from(t).select(...).eq/neq/lte/in(...)            -> { data, error }
- *   from(t).update(obj).<filters>[.select()]          -> { data, error }
- *   from(t).insert(rows) / from(t).delete().<filters> -> { data, error }
+ *   from(t).select(...).eq/neq/lte/in/ilike(...)[.order()][.single()|.maybeSingle()]
+ *   from(t).update(obj) / insert(rows) / upsert(rows, { onConflict }) / delete()
  *   rpc('adjust_player_gold' | 'adjust_player_item' | 'adjust_ship_item', args)
  *
  * Column lists in select() are ignored (full rows are returned). Store any
  * embedded relations directly on the row (e.g. price_sheets rows carry
  * `items: { name }`).
+ *
+ * The larger database functions (transfer_item, dispatch_ship,
+ * complete_onboarding) are tested against real Postgres in
+ * test-utils/database.test.js. Here, stub their answers with onRpc().
  */
 function createFakeSupabase(seed = {}) {
   const tables = JSON.parse(JSON.stringify(seed))
   const rpcCalls = []
   const failingRpcs = new Set()
+  const failingTables = new Set()
+  const rpcStubs = new Map()
   let idSeq = 0
 
   const copy = (row) => JSON.parse(JSON.stringify(row))
 
   function from(table) {
     if (!tables[table]) tables[table] = []
-    const state = { op: 'select', filters: [], payload: null, returning: false }
+    const state = { op: 'select', filters: [], payload: null, returning: false, single: null, conflict: null }
 
     const builder = {
       select() {
@@ -30,17 +35,50 @@ function createFakeSupabase(seed = {}) {
       },
       eq(col, val) { state.filters.push((r) => r[col] === val); return builder },
       neq(col, val) { state.filters.push((r) => r[col] !== val); return builder },
-      lte(col, val) { state.filters.push((r) => r[col] <= val); return builder },
+      lte(col, val) { state.filters.push((r) => r[col] != null && r[col] <= val); return builder },
       in(col, vals) { state.filters.push((r) => vals.includes(r[col])); return builder },
+      ilike(col, pattern) {
+        const text = pattern.slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase() // only '%text%'
+        state.filters.push((r) => r[col].toLowerCase().includes(text))
+        return builder
+      },
+      order() { return builder },
+      limit() { return builder },
+      single() { state.single = 'one'; return builder },
+      maybeSingle() { state.single = 'maybe'; return builder },
       update(obj) { state.op = 'update'; state.payload = obj; return builder },
       insert(rows) { state.op = 'insert'; state.payload = Array.isArray(rows) ? rows : [rows]; return builder },
+      upsert(rows, { onConflict } = {}) {
+        state.op = 'upsert'
+        state.payload = Array.isArray(rows) ? rows : [rows]
+        state.conflict = (onConflict || 'id').split(',')
+        return builder
+      },
       delete() { state.op = 'delete'; return builder },
       then(resolve, reject) {
-        return Promise.resolve().then(execute).then(resolve, reject)
+        return Promise.resolve().then(execute).then(finish).then(resolve, reject)
       },
     }
 
+    function insertRow(r) {
+      idSeq++
+      const row = { id: `gen-${idSeq}`, created_at: new Date(Date.UTC(2030, 0, 1) + idSeq).toISOString(), ...r }
+      tables[table].push(row)
+      return row
+    }
+
+    function finish(result) {
+      if (!state.single || result.error) return result
+      const rows = result.data || []
+      if (rows.length === 1) return { data: rows[0], error: null }
+      if (rows.length === 0 && state.single === 'maybe') return { data: null, error: null }
+      return { data: null, error: { code: 'PGRST116', message: 'Expected one row' } }
+    }
+
     function execute() {
+      if (failingTables.has(`${state.op}:${table}`)) {
+        return { data: null, error: { code: 'XX000', message: `${state.op} on ${table} exploded` } }
+      }
       const rows = tables[table]
       const hit = rows.filter((r) => state.filters.every((f) => f(r)))
 
@@ -48,23 +86,22 @@ function createFakeSupabase(seed = {}) {
         case 'select':
           return { data: hit.map(copy), error: null }
         case 'update':
-          for (const r of hit) Object.assign(r, state.payload)
+          for (const r of hit) Object.assign(r, copy(state.payload))
           return { data: state.returning ? hit.map(copy) : null, error: null }
         case 'insert': {
-          const inserted = state.payload.map((r) => {
-            idSeq++
-            return {
-              id: `gen-${idSeq}`,
-              created_at: new Date(Date.UTC(2030, 0, 1) + idSeq).toISOString(),
-              ...r,
-            }
-          })
-          rows.push(...inserted)
+          const inserted = state.payload.map(insertRow)
           return { data: state.returning ? inserted.map(copy) : null, error: null }
+        }
+        case 'upsert': {
+          const saved = state.payload.map((r) => {
+            const existing = rows.find((row) => state.conflict.every((c) => row[c] === r[c]))
+            return existing ? Object.assign(existing, copy(r)) : insertRow(r)
+          })
+          return { data: state.returning ? saved.map(copy) : null, error: null }
         }
         case 'delete':
           tables[table] = rows.filter((r) => !hit.includes(r))
-          return { data: null, error: null }
+          return { data: state.returning ? hit.map(copy) : null, error: null }
         default:
           throw new Error(`Unsupported op ${state.op}`)
       }
@@ -89,6 +126,7 @@ function createFakeSupabase(seed = {}) {
   async function rpc(fn, args) {
     rpcCalls.push({ fn, args })
     if (failingRpcs.has(fn)) return { data: null, error: { message: `${fn} exploded` } }
+    if (rpcStubs.has(fn)) return rpcStubs.get(fn)(args)
 
     switch (fn) {
       case 'adjust_player_gold': {
@@ -111,6 +149,8 @@ function createFakeSupabase(seed = {}) {
     tables: () => tables,
     rpcCalls,
     failRpc: (fn) => failingRpcs.add(fn),
+    failTable: (op, table) => failingTables.add(`${op}:${table}`),
+    onRpc: (fn, handler) => rpcStubs.set(fn, handler),
   }
 }
 

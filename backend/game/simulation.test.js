@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'module'
 
-// Load via Node's require so the route and this test share the same
+// Load via Node's require so the game code and this test share the same
 // lib/supabase singleton, which we point at an in-memory fake.
 const require = createRequire(import.meta.url)
-const supabase = require('../../lib/supabase')
-const { createFakeSupabase } = require('../../test-utils/fakeSupabase')
-const { runTransactionProcessing, runFactoryProcessing } = require('./daily-update')
-const { localDateString } = require('../../utils/game-helpers')
+const supabase = require('../lib/supabase')
+const { createFakeSupabase } = require('../test-utils/fakeSupabase')
+const { runTransactionProcessing } = require('./trades')
+const { runFactoryProcessing } = require('./factories')
+const { localDateString } = require('./travel')
 
 const TODAY = localDateString()
 const HOME = 'city-home'
@@ -22,8 +23,8 @@ function baseSeed(overrides = {}) {
       { id: PORT, location: { x: 3, y: 4 } },
     ],
     price_sheets: [
-      { city_id: PORT, price: 10, items: { name: 'Grain' } },
-      { city_id: PORT, price: 20, items: { name: 'Iron' } },
+      { city_id: PORT, price: 10, items: { name: 'Grain', active: true } },
+      { city_id: PORT, price: 20, items: { name: 'Iron', active: true } },
     ],
     ship_inventories: [],
     player_inventories: [],
@@ -238,7 +239,7 @@ describe('runFactoryProcessing', () => {
         { id: 'i1', player_id: 'p1', item_name: 'Grain', quantity: 3 },
         { id: 'i2', player_id: 'p1', item_name: 'Iron', quantity: 4 },
       ],
-      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: {}, output_production: { item: 'Grain', quantity: 2 } }],
+      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: [], output_production: { item: 'Grain', quantity: 2 } }],
     }))
 
     const result = await runFactoryProcessing()
@@ -269,7 +270,7 @@ describe('runFactoryProcessing', () => {
   it('preserves inventory changes made by other writers during the run', async () => {
     useSeed(baseSeed({
       player_inventories: [{ id: 'i1', player_id: 'p1', item_name: 'Grain', quantity: 3 }],
-      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: {}, output_production: { item: 'Grain', quantity: 2 } }],
+      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: [], output_production: { item: 'Grain', quantity: 2 } }],
     }))
 
     // Simulate a player transfer landing between the factory's read and write
@@ -287,7 +288,7 @@ describe('runFactoryProcessing', () => {
 
   it('skips factories with missing inputs without writing anything', async () => {
     useSeed(baseSeed({
-      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: { Iron: 5 }, output_production: { item: 'Tools', quantity: 1 } }],
+      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: [{ item: 'Iron', quantity: 5 }], output_production: { item: 'Tools', quantity: 1 } }],
     }))
 
     const result = await runFactoryProcessing()
@@ -297,7 +298,7 @@ describe('runFactoryProcessing', () => {
 
   it('reports write failures instead of silently losing them', async () => {
     useSeed(baseSeed({
-      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: {}, output_production: { item: 'Grain', quantity: 2 } }],
+      factories: [{ id: 'f1', player_id: 'p1', active: true, input_requirements: [], output_production: { item: 'Grain', quantity: 2 } }],
     }))
     fake.failRpc('adjust_player_item')
 
