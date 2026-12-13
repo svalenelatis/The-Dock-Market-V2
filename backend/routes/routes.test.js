@@ -175,6 +175,15 @@ describe('admin routes', () => {
     expect((await call('admin', 'POST', '/admin/items', { name: 'Gold', base_price: 5 })).status).toBe(400)
   })
 
+  it('choose the only city that sells an item', async () => {
+    const save = (only_sold_in) => call('admin', 'PUT', '/admin/items/i1', { base_price: 5, only_sold_in })
+    expect((await save('home')).body).toMatchObject({ only_sold_in: 'home' })
+    expect((await save(undefined)).body).toMatchObject({ only_sold_in: 'home' }) // not sent, so not changed
+    expect((await save(['home'])).status).toBe(400)
+    expect((await save('')).status).toBe(400)
+    expect((await save(null)).body).toMatchObject({ only_sold_in: null })
+  })
+
   it('set a price, which then drifts back', async () => {
     fake.tables().price_sheets = [{ id: 'ps', city_id: 'home', item_id: 'i1', price: 11, stock_level: 0.9, items: { name: 'Grain', base_price: 10, active: true, tags: [] } }]
     expect((await call('admin', 'PUT', '/admin/market/home/i1', { price: 20 })).status).toBe(200)

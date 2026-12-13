@@ -36,22 +36,30 @@ function useSend(result) {
 
 // ============================================================
 
-const ITEM_FIELDS = [
+/** @param {Array<object>} cities - Retired ones are left out, unless the item is sold there */
+const itemFields = (cities, item) => [
   { name: 'base_price', label: 'Base price', type: 'number', step: 1, min: 0, max: 1000000 },
   { name: 'tags', label: 'Categories', type: 'list', help: 'Separated by commas, such as: Food, Luxury Goods. Tags and market events can affect a whole category.' },
   { name: 'components', label: 'Components', type: 'list', help: 'Separated by commas. For planned crafting recipes. They have no effect yet.' },
+  {
+    name: 'only_sold_in', label: 'Only sold in', type: 'select', none: 'Every city',
+    options: cities.filter((c) => c.active || c.id === item?.only_sold_in).map((c) => ({ value: c.id, label: c.name })),
+    help: 'Players can sell the item in every city, but only buy it in this one.',
+  },
 ]
 
 function Items() {
   const items = useAdminData('/items')
+  const cities = useAdminData('/cities')
   const send = useSend(items)
-  if (!items.data) return <Waiting on={[items]} />
+  if (!items.data || !cities.data) return <Waiting on={[items, cities]} />
+  const seller = (item) => cities.data.find((c) => c.id === item.only_sold_in)
   return (
     <Panel title="Items" help="Items can't be renamed. To change a name, retire the item and add a new one.">
       <Opens label="Add an item" variant="primary">
         {(close) => (
           <AdminForm
-            fields={[{ name: 'name', label: 'Name', maxLength: 100, help: 'This can\'t be changed later.' }, ...ITEM_FIELDS]}
+            fields={[{ name: 'name', label: 'Name', maxLength: 100, help: 'This can\'t be changed later.' }, ...itemFields(cities.data)]}
             submitLabel="Add item" onCancel={close}
             onSubmit={async (body) => { await send('POST', '/items', body); close() }}
           />
@@ -65,7 +73,7 @@ function Items() {
           actions={(
             <>
               <Opens label="Edit item">
-                {(close) => <AdminForm fields={ITEM_FIELDS} initial={item} submitLabel="Save item" onCancel={close} onSubmit={async (body) => { await send('PUT', `/items/${item.id}`, body); close() }} />}
+                {(close) => <AdminForm fields={itemFields(cities.data, item)} initial={item} submitLabel="Save item" onCancel={close} onSubmit={async (body) => { await send('PUT', `/items/${item.id}`, body); close() }} />}
               </Opens>
               <RetireButton
                 active={item.active}
@@ -75,7 +83,7 @@ function Items() {
             </>
           )}
         >
-          <p>Base price {item.base_price}. {item.tags?.length > 0 ? item.tags.join(', ') : 'No category'}.</p>
+          <p>Base price {item.base_price}. {item.tags?.length > 0 ? item.tags.join(', ') : 'No category'}.{seller(item) && ` Only sold in ${seller(item).name}.`}</p>
         </Card>
       ))}
     </Panel>

@@ -3,6 +3,7 @@ import { createRequire } from 'module'
 
 const require = createRequire(import.meta.url)
 const { loadWorld, runSimulation } = require('./simulate')
+const { priceAt, rateFor, settledLevel } = require('../game/pricing')
 const { validateCityTag, validateConfiguration } = require('../utils/admin-validators')
 
 let world
@@ -20,6 +21,14 @@ describe('seed.sql', () => {
         for (const name of Object.keys(tags)) expect(categories).toContain(name)
       }
     }
+  })
+
+  it('sells Zerikanium in one city, for about its base price', () => {
+    expect(world.items.filter((i) => i.onlySoldIn).map((i) => [i.name, i.onlySoldIn])).toEqual([['Zerikanium', 'Blazefin Isles']])
+    const item = world.items.find((i) => i.name === 'Zerikanium')
+    const { effects } = world.cities.find((c) => c.name === 'Blazefin Isles')
+    const level = settledLevel({ supply: rateFor('supply', item, effects), demand: rateFor('demand', item, effects) })
+    expect(priceAt({ basePrice: item.basePrice, level })).toBeCloseTo(270, 0)
   })
 
   it('has valid market settings', () => {

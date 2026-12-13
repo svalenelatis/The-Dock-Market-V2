@@ -65,7 +65,7 @@ beforeEach(() => {
     cities: [{ id: 'c1', name: 'Katu', size: 1e9, volatility: 0, location: { x: 0, y: 0 }, active: true }, { id: 'c2', name: 'Port', size: 1e9, volatility: 0, location: { x: 1, y: 0 }, active: true }],
     city_tags: [],
     city_tag_assignments: [],
-    price_sheets: [price('c2', 'Grain', 12), price('c2', 'Iron', 30), price('c2', 'Coal', 5, false)],
+    price_sheets: [price('c2', 'Grain', 12), price('c2', 'Iron', 30), price('c2', 'Coal', 5, false), price('c2', 'Pearls', 90)],
     map_config: [],
     configurations: [{ key: 'starting_player_state', value: {
       starting_gold: 250, first_ship: { speed: 2, cargo_capacity: 40 },
@@ -73,6 +73,7 @@ beforeEach(() => {
     } }, { key: 'random_tag_chance', value: 0 }],
     game_clock: [{ current_day: 4, day_length_minutes: 60, next_day_at: '2999-01-01T00:00:00Z', seconds_left: null }],
   })
+  table('price_sheets')[3].items.only_sold_in = 'c1'
   browser.from = (table) => fake.client.from(table)
 
   // Simple versions of the database functions. The real ones are tested in backend/test-utils/database.test.js.
@@ -247,7 +248,7 @@ describe('playing', () => {
     await click('Submit Action')
     expect(screen.queryByLabelText('Item')).toBeNull()
     await click('+ Add Action')
-    expect([...screen.getByLabelText('Item').options].map((o) => o.value)).toEqual(['', 'Grain', 'Iron']) // Coal is retired
+    expect([...screen.getByLabelText('Item').options].map((o) => o.value)).toEqual(['', 'Grain', 'Iron']) // Coal is retired, and only Katu sells Pearls
     await choose('Item', 'Iron')
     await choose('Quantity', '8')
     await click('Submit Action')
@@ -285,6 +286,7 @@ describe('playing', () => {
     await click('Port')
     const prices = within(await screen.findByRole('dialog', { hidden: true }))
     prices.getByText('$30.00')
+    expect(prices.getAllByText('(not sold here)')).toHaveLength(2)
     table('price_sheets')[1].stock_level = 0.5 // so it has somewhere to go
     await runDay()
     await switchTabs()

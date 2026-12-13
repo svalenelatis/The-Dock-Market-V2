@@ -11,7 +11,7 @@ const INPUT = 'px-3 py-2 border border-gray-300 rounded-md text-sm bg-white focu
 const TYPES = {
   text: { edit: (v) => v ?? '', send: (v) => v.trim() },
   number: { edit: (v) => String(v ?? ''), send: Number },
-  select: { edit: (v) => v ?? '', send: (v) => v },
+  select: { edit: (v) => v ?? '', send: (v) => v || null },
   checkbox: { edit: Boolean, send: (v) => v },
   checkboxes: { edit: (v) => v ?? [], send: (v) => v },
   list: { edit: (v) => (v ?? []).join(', '), send: (v) => v.split(',').map((s) => s.trim()).filter(Boolean) },
@@ -40,7 +40,8 @@ TYPES.textarea = TYPES.text
  *
  * @param {object} props
  * @param {Array<object>} props.fields - { name, label, type = 'text', help, showIf: (values) => boolean, ...input attributes }
- *   select and checkboxes also take options: [{ value, label }]. recipe takes items: [name].
+ *   select and checkboxes also take options: [{ value, label }]. A select with `none`, the label
+ *   of an extra choice, can be left empty and then sends null. recipe takes items: [name].
  *   effects takes items and categories: [name].
  * @param {object} [props.initial] - Starting values by field name
  * @param {(values: object) => Promise<void>} props.onSubmit - Gets the fields that are shown, in their real types
@@ -97,7 +98,7 @@ export default function AdminForm({ fields, initial = {}, onSubmit, submitLabel,
 }
 
 function Field({ id, field, value, onChange, inline }) {
-  const { name, label, type = 'text', help, showIf, options = [], items = [], categories = [], ...attributes } = field
+  const { name, label, type = 'text', help, showIf, options = [], none, items = [], categories = [], ...attributes } = field
   const common = { id, value, onChange: (e) => onChange(e.target.value), required: true, className: inline ? INPUT : `w-full ${INPUT}`, ...attributes }
 
   if (type === 'checkbox') {
@@ -126,8 +127,8 @@ function Field({ id, field, value, onChange, inline }) {
     <div>
       <label htmlFor={id} className="block text-sm font-medium text-gray-600">{label}</label>
       {type === 'select' && (
-        <select {...common}>
-          <option value="" disabled>Choose...</option>
+        <select {...common} required={!none}>
+          <option value="" disabled={!none}>{none ?? 'Choose...'}</option>
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       )}

@@ -5,7 +5,7 @@ import { formatCurrency, sortPriceEntries } from '../../lib/formatters'
  * Modal dialog showing a city's price sheet.
  * Implements focus trapping, Escape key close, and backdrop click close.
  *
- * @param {{ cityName: string, prices: Array<{itemName: string, price: number}>, onClose: () => void }} props
+ * @param {{ cityName: string, prices: Array<{itemName: string, price: number, active?: boolean}>, onClose: () => void }} props
  */
 export default function PriceModal({ cityName, prices, onClose }) {
   const modalRef = useRef(null)
@@ -116,7 +116,10 @@ export default function PriceModal({ cityName, prices, onClose }) {
                   key={entry.itemName}
                   className="flex items-center justify-between py-1"
                 >
-                  <span className="text-sm text-gray-800">{entry.itemName}</span>
+                  <span className="text-sm text-gray-800">
+                    {entry.itemName}
+                    {entry.active === false && <span className="ml-1 text-xs text-gray-500">(not sold here)</span>}
+                  </span>
                   <span className="text-sm font-medium text-gray-900">
                     {formatCurrency(entry.price)}
                   </span>

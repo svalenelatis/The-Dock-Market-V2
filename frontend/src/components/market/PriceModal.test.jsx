@@ -130,6 +130,11 @@ describe('PriceModal', () => {
     expect(items[2].textContent).toContain('$3.50')
   })
 
+  it('marks items that the city only buys', () => {
+    renderModal({ prices: [{ itemName: 'Iron', price: 25, active: true }, { itemName: 'Zerikanium', price: 270, active: false }] })
+    expect(screen.getAllByRole('listitem', { hidden: true }).map((li) => li.textContent.includes('not sold here'))).toEqual([false, true])
+  })
+
   // Empty state
   it('shows "No prices available" message when prices array is empty', () => {
     renderModal({ prices: [] })

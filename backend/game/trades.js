@@ -46,16 +46,15 @@ function checkAction(action) {
  * @param {object} p
  * @param {Record<string, number>} p.cargo - What the ship holds now
  * @param {number} p.capacity
- * @param {Record<string, { active: boolean }>} p.market - Items priced in the city
+ * @param {Record<string, { active: boolean }>} p.market - Items priced in the city. The ones that can be bought there are active.
  * @returns {string|null} Why it can't be done, or null
  */
 function checkPlan(actions, { cargo, capacity, market }) {
   const hold = { ...cargo }
   for (const [i, { type, itemName, quantity }] of actions.entries()) {
     const held = hold[itemName] || 0
-    if (!market[itemName] || (type === 'buy' && !market[itemName].active)) {
-      return `Action ${i + 1}: ${itemName} isn't traded there`
-    }
+    if (!market[itemName]) return `Action ${i + 1}: ${itemName} isn't traded there`
+    if (type === 'buy' && !market[itemName].active) return `Action ${i + 1}: ${itemName} isn't sold there`
     if (type === 'sell' && held < quantity) {
       return `Action ${i + 1}: not enough ${itemName} aboard (have ${held}, need ${quantity})`
     }
@@ -137,7 +136,7 @@ async function sendShip(player, { shipId, targetCityId, actions }) {
  *
  * Prices move with every unit, starting from the city's current ones. A ship buys as
  * many as the player can afford and the city has, and sells as many as it has.
- * Items retired while the ship was at sea can still be sold, but not bought.
+ * Items that are retired, or that only another city sells, can be sold but not bought.
  *
  * @param {object[]} actions
  * @param {object} p
@@ -296,13 +295,13 @@ async function loadState(trades) {
 async function loadMarketAndCargo(cityIds, shipIds) {
   const [normal, pricesRes, cargoRes] = await Promise.all([
     getNormalStock(cityIds),
-    supabase.from('price_sheets').select('city_id, item_id, stock_level, items!inner(name, active, base_price)').in('city_id', cityIds),
+    supabase.from('price_sheets').select('city_id, item_id, stock_level, items!inner(name, active, only_sold_in, base_price)').in('city_id', cityIds),
     supabase.from('ship_inventories').select('ship_id, item_name, quantity').in('ship_id', shipIds),
   ])
   const marketByCity = {} // cityId -> item -> { itemId, active, basePrice, level, normal }
   for (const { city_id, item_id, stock_level, items } of unwrap(pricesRes, 'Prices')) {
     (marketByCity[city_id] ||= {})[items.name] = {
-      itemId: item_id, active: items.active, basePrice: Number(items.base_price), level: Number(stock_level), normal: normal[city_id],
+      itemId: item_id, active: items.active && (!items.only_sold_in || items.only_sold_in === city_id), basePrice: Number(items.base_price), level: Number(stock_level), normal: normal[city_id],
     }
   }
   const cargoByShip = {} // shipId -> item -> quantity

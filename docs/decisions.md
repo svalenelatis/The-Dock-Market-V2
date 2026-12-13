@@ -26,7 +26,9 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **Players can't read city sizes or tag effects.** Crew members who reveal them are planned. *Cost:* `select('*')` on `cities` and `city_tags` fails in the browser. Base prices and the code are public, so players can work out how scarce an item is, but not how many there are.
 
-**Zerikanium's base price is 100.** It was 270 when it was a premium currency for a tabletop game, and was the best cargo on over 90% of days.
+**Only Blazefin Isles sells Zerikanium, at a base price of 270.** It should be expensive, with a factory for it as an endgame reward. Sold everywhere at 270, it was the best cargo on about 90% of simulated days. At 100 it was worth less than its components, which cost 170, so a factory lost money. The Guarded Mines trait keeps it at about 270 there, because distance alone wasn't enough. *Cost:* faster ships make the voyage shorter, so check it again when players can buy them.
+
+**An item is sold in every city or in one.** `items.only_sold_in` is a single city, and not a list or a switch for each price, because one rare item is all the game needs. A new city doesn't start selling the item by accident.
 
 **Partial purchases.** Prices can change while a ship is at sea, so it buys what the player can afford on arrival. Failing the trade would waste the trip.
 

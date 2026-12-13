@@ -32,15 +32,20 @@ export function useCities() {
   })
 }
 
-/** @returns {{ data?: Record<string, Array<{ itemName: string, price: number, active: boolean }>> }} By city ID, sorted by name */
+/**
+ * `active` is whether players can buy the item in that city. They can sell it in any city.
+ * @returns {{ data?: Record<string, Array<{ itemName: string, price: number, active: boolean }>> }} By city ID, sorted by name
+ */
 export function usePrices() {
   return useQuery({
     queryKey: ['prices'],
     queryFn: async () => {
-      const rows = await read(supabase.from('price_sheets').select('city_id, price, items!inner(name, active)'))
+      const rows = await read(supabase.from('price_sheets').select('city_id, price, items!inner(name, active, only_sold_in)'))
       const byCity = {}
       for (const { city_id, price, items } of rows) {
-        (byCity[city_id] ||= []).push({ itemName: items.name, price: Number(price), active: items.active })
+        const active = items.active && (!items.only_sold_in || items.only_sold_in === city_id)
+        byCity[city_id] ||= []
+        byCity[city_id].push({ itemName: items.name, price: Number(price), active })
       }
       for (const prices of Object.values(byCity)) prices.sort((a, b) => a.itemName.localeCompare(b.itemName))
       return byCity

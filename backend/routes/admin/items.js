@@ -10,12 +10,13 @@ const setActive = require('./setActive')
 const router = Router()
 router.use(adminAuth)
 
-/** The price, components and categories that were sent. */
+/** The price, components, categories and only seller that were sent. */
 function itemFields(body) {
   const fields = { base_price: body.base_price }
   for (const key of ['components', 'tags']) {
     if (body[key] !== undefined) fields[key] = body[key].map(sanitizeString)
   }
+  if (body.only_sold_in !== undefined) fields.only_sold_in = body.only_sold_in
   return fields
 }
 
@@ -24,7 +25,7 @@ router.get('/', route(async (req, res) => {
   res.json(unwrap(await supabase.from('items').select('*').order('name', { ascending: true }), 'Items'))
 }))
 
-/** POST /api/admin/items. Body: { name, base_price, components?, tags? }. A database trigger prices it in every city. */
+/** POST /api/admin/items. Body: { name, base_price, components?, tags?, only_sold_in? }. A database trigger prices it in every city. */
 router.post('/', route(async (req, res) => {
   assertValid(validateItem(req.body))
   const name = sanitizeString(req.body.name).trim()
@@ -35,7 +36,7 @@ router.post('/', route(async (req, res) => {
   res.status(201).json(item)
 }))
 
-/** PUT /api/admin/items/:id. Body: { base_price, components?, tags? } */
+/** PUT /api/admin/items/:id. Body: { base_price, components?, tags?, only_sold_in? } */
 router.put('/:id', route(async (req, res) => {
   const { id } = req.params
   const { name } = unwrap(await supabase.from('items').select('name').eq('id', id).single(), 'Item')

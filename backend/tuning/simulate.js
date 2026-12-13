@@ -18,7 +18,9 @@ async function loadWorld() {
   try {
     await db.exec(fs.readFileSync(SEED, 'utf8'))
     const rows = async (sql) => (await db.query(sql)).rows
-    const items = await rows('SELECT name, base_price::float AS "basePrice", tags FROM items WHERE active ORDER BY name')
+    const items = await rows(`
+      SELECT i.name, i.base_price::float AS "basePrice", i.tags, c.name AS "onlySoldIn"
+        FROM items i LEFT JOIN cities c ON c.id = i.only_sold_in WHERE i.active ORDER BY i.name`)
     const cities = await rows(`
       SELECT c.name, c.size::float AS size, c.volatility::float AS volatility, c.location, array_agg(t.effects) AS effects
         FROM cities c JOIN city_tag_assignments a ON a.city_id = c.id JOIN city_tags t ON t.id = a.tag_id
@@ -90,6 +92,7 @@ function runSimulation(world, options = {}) {
   const market = createMarket(world, { normalStock, rules }, createRandom(seed + 1000))
 
   const home = cities.find((c) => c.name === HOME).location
+  const sells = (c, i) => !items[i].onlySoldIn || items[i].onlySoldIn === cities[c].name
   const sail = cities.map((c) => travelDays(home, c.location, 1))
   const { starting_gold, first_factory } = settings.starting_player_state
   const starterGoods = first_factory.possible_outputs.map((n) => items.findIndex((i) => i.name === n))
@@ -163,7 +166,7 @@ function runSimulation(world, options = {}) {
       consider({ city: c, load, buys: null, score: gain / (2 * sail[c]) })
       for (let i = 0; i < items.length; i++) {
         const quantity = Math.min(cargo, Math.floor(gold / quotes[c][i].buy))
-        if (quantity < 1) continue
+        if (quantity < 1 || !sells(c, i)) continue
         for (let next = 0; next < cities.length; next++) {
           const profit = quantity * (quotes[next][i].sell - quotes[c][i].buy)
           if (profit > 0) consider({ city: c, load, buys: i, score: (gain + profit) / (2 * (sail[c] + sail[next])) })
@@ -201,6 +204,7 @@ function runSimulation(world, options = {}) {
     let best = { profit: -Infinity }
     for (let i = 0; i < items.length; i++) {
       for (let from = 0; from < cities.length; from++) {
+        if (!sells(from, i)) continue
         for (let to = 0; to < cities.length; to++) {
           const profit = (cargo * (quotes[to][i].sell - quotes[from][i].buy)) / (2 * (sail[from] + sail[to]))
           if (profit > best.profit) best = { profit, item: items[i].name, name: `${items[i].name}, ${cities[from].name} to ${cities[to].name}` }

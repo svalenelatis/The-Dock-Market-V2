@@ -19,7 +19,7 @@ INSERT INTO items (name, base_price, components, tags) VALUES
 ('Armor and Weapons', 80, ARRAY['Iron', 'Wood', 'Coal'], ARRAY['Manufactured Goods']),
 ('Tools', 80, ARRAY['Iron', 'Wood', 'Coal'], ARRAY['Manufactured Goods']),
 ('Building Materials', 80, ARRAY['Stone', 'Wood', 'Iron'], ARRAY['Manufactured Goods']),
-('Zerikanium', 100, ARRAY['Tools', 'Rations', 'Gemstones'], ARRAY['Luxury Goods']);
+('Zerikanium', 270, ARRAY['Tools', 'Rations', 'Gemstones'], ARRAY['Luxury Goods']);
 
 -- Insert city tags (tag definitions — effects describe what the tag does)
 -- effects change how much a city makes (supply) or uses (demand), where 1 is normal.
@@ -41,7 +41,8 @@ INSERT INTO city_tags (name, description, effects, can_be_permanent, can_be_even
 ('Artisinal', 'This island produces high quality goods.', '{"supply": {"goods": {}, "tags": {}}, "demand": {"goods": {"Textiles": 0.1, "Tools": 0.1, "Building Materials": 0.1}, "tags": {"Luxury Goods": 0.1}}}', true, false),
 ('Lawless', 'This island is full of pirates and outlaws.', '{"supply": {"goods": {"Water": -0.1}, "tags": {"Manufactured Goods": -0.1}}, "demand": {"goods": {"Armor and Weapons": 0.1, "Zerikanium": 0.1}, "tags": {}}}', true, false),
 ('Verdant', 'This island is lush and fertile.', '{"supply": {"goods": {"Wood": 0.1, "Livestock": 0.1}, "tags": {}}, "demand": {"goods": {"Tools": 0.1}, "tags": {}}}', true, false),
-('Blighted', 'This island''s crops are suffering from a blight.', '{"supply": {"goods": {}, "tags": {"Food": -0.25}}, "demand": {"goods": {}, "tags": {}}}', true, false);
+('Blighted', 'This island''s crops are suffering from a blight.', '{"supply": {"goods": {}, "tags": {"Food": -0.25}}, "demand": {"goods": {}, "tags": {}}}', true, false),
+('Guarded Mines', 'This island has the only known Zerikanium mines, and guards them closely.', '{"supply": {"goods": {}, "tags": {}}, "demand": {"goods": {"Zerikanium": 0.2}, "tags": {}}}', true, false);
 
 -- Insert cities (triggers will auto-generate price_sheets rows)
 -- Bigger cities hold more of everything, so trades move their prices less.
@@ -60,6 +61,9 @@ INSERT INTO cities (name, size, volatility, location) VALUES
 ('Temikor', 1, 0.1, '{"x": -2, "y": 3}'),
 ('Eastern Tribes', 0.75, 0.2, '{"x": 5, "y": 1}'),
 ('Domain of the Merae', 1, 0.2, '{"x": 5, "y": 1}');
+
+-- Every city buys Zerikanium, but only this one sells it.
+UPDATE items SET only_sold_in = (SELECT id FROM cities WHERE name = 'Blazefin Isles') WHERE name = 'Zerikanium';
 
 -- Insert random event tags (these are tag definitions that can be temporarily assigned)
 INSERT INTO city_tags (name, description, effects, can_be_permanent, can_be_event) VALUES
@@ -123,7 +127,7 @@ WHERE
     OR (c.name = 'Southern Islands' AND ct.name IN ('Isolated', 'Mining', 'Poor'))
     OR (c.name = 'Metal Isles' AND ct.name IN ('Lawless', 'Isolated', 'Wealthy'))
     OR (c.name = 'Magma Noir' AND ct.name IN ('Mining', 'Xenophobic', 'Isolated'))
-    OR (c.name = 'Blazefin Isles' AND ct.name IN ('Xenophobic', 'Cultural', 'Poor', 'Military'))
+    OR (c.name = 'Blazefin Isles' AND ct.name IN ('Xenophobic', 'Cultural', 'Poor', 'Military', 'Guarded Mines'))
     OR (c.name = 'Northern Islands' AND ct.name IN ('Isolated', 'Blighted', 'Poor'))
     OR (c.name = 'Temikor' AND ct.name IN ('Mining', 'Artisinal', 'Cultural'))
     OR (c.name = 'Eastern Tribes' AND ct.name IN ('Industrial', 'Isolated', 'Poor'))

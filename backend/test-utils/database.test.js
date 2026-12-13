@@ -420,7 +420,7 @@ describe('migration 022', () => {
   it('leaves an existing game with the same tags and city sizes as seed.sql', async () => {
     const seed = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../supabase/seed.sql'), 'utf8')
     const read = async (database) => ({
-      tags: (await database.query('SELECT name, effects FROM city_tags ORDER BY name')).rows,
+      tags: (await database.query("SELECT name, effects FROM city_tags WHERE name <> 'Guarded Mines' ORDER BY name")).rows, // that one is from migration 023
       cities: (await database.query('SELECT name, size::float AS size FROM cities ORDER BY name')).rows,
     })
     const { db: fresh } = await createTestDatabase()
@@ -433,5 +433,44 @@ describe('migration 022', () => {
     for (const { name } of expected.cities) await old.query("INSERT INTO cities (name, location) VALUES ($1, '{}')", [name])
     await migrate()
     expect(await read(old)).toEqual(expected)
+  }, 60000)
+})
+
+describe('migration 023', () => {
+  const read = async (database) => (await database.query(`
+    SELECT i.base_price::float AS base, p.price::float AS price, s.name AS seller,
+           (SELECT json_agg(json_build_array(t.name, t.description, t.effects, t.can_be_permanent, t.can_be_event, a.is_permanent))
+              FROM city_tag_assignments a JOIN city_tags t ON t.id = a.tag_id WHERE a.city_id = c.id AND t.name = 'Guarded Mines') AS tag
+      FROM items i JOIN price_sheets p ON p.item_id = i.id JOIN cities c ON c.id = p.city_id LEFT JOIN cities s ON s.id = i.only_sold_in
+     WHERE i.name = 'Zerikanium' AND c.name IN ('Blazefin Isles', 'Blue Harbor') ORDER BY c.name`)).rows
+
+  it('leaves an existing game with the same Zerikanium as seed.sql', async () => {
+    const { db: fresh } = await createTestDatabase()
+    await fresh.exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../supabase/seed.sql'), 'utf8'))
+    const expected = await read(fresh)
+    expect(expected).toMatchObject([{ base: 270, price: 270, seller: 'Blazefin Isles', tag: [expect.arrayContaining(['Guarded Mines'])] }, { seller: 'Blazefin Isles', tag: null }])
+
+    const { db: old, migrate } = await createTestDatabase({ before: '000023' })
+    await old.exec(SEED)
+    await old.exec(`
+      INSERT INTO cities (name, location) VALUES ('Blazefin Isles', '{}');
+      INSERT INTO items (name, base_price) VALUES ('Zerikanium', 100);
+      UPDATE price_sheets p SET price = 144 FROM cities c, items i
+       WHERE c.id = p.city_id AND i.id = p.item_id AND c.name = 'Blue Harbor' AND i.name = 'Zerikanium';
+    `)
+    await migrate()
+    expect(await read(old)).toEqual([expected[0], { ...expected[1], price: 388.8 }])
+    expect((await old.query("SELECT name FROM items WHERE only_sold_in IS NULL ORDER BY name")).rows.map((i) => i.name)).toEqual(['Grain', 'Iron', 'Wood'])
+    // Players' browsers read it, to show what each city sells
+    expect((await old.query("SELECT has_column_privilege('anon', 'items', 'only_sold_in', 'SELECT') AS ok")).rows[0].ok).toBe(true)
+  }, 60000)
+
+  it('changes nothing in a game without Blazefin Isles', async () => {
+    const { db: old, migrate } = await createTestDatabase({ before: '000023' })
+    await old.exec(SEED)
+    await old.exec("INSERT INTO items (name, base_price) VALUES ('Zerikanium', 100)")
+    await migrate()
+    expect(await read(old)).toEqual([{ base: 100, price: 100, seller: null, tag: null }])
+    expect((await old.query('SELECT name FROM city_tags')).rows).toEqual([])
   }, 60000)
 })

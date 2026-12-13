@@ -202,7 +202,7 @@ function AddAction({ plan, prices, onAdd }) {
   const { type, itemName, amount } = action
   const buying = type === 'buy'
 
-  // Retired items can be sold but not bought
+  // Items that are retired, or that only another city sells, can be sold but not bought
   const choices = prices.filter((p) => (buying ? p.active : plan.cargo[p.itemName] > 0))
   const listing = choices.find((p) => p.itemName === itemName)
   const most = buying ? Math.max(plan.space, 0) : plan.cargo[itemName] ?? 0

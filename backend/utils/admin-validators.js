@@ -33,6 +33,7 @@ function sanitizeString(input) {
  * - base_price is a whole number between 0 and 1,000,000 inclusive
  * - components (if present) is an array of at most 10 non-empty strings
  * - tags (if present) is an array of at most 10 non-empty strings
+ * - only_sold_in (if present) is a city ID, or null for every city
  *
  * @param {object} item - The item payload to validate
  * @returns {{ isValid: boolean, errors: string[] }}
@@ -74,6 +75,10 @@ function validateItem(item) {
     } else if (item.tags.some(t => typeof t !== 'string' || t.length === 0)) {
       errors.push('Each tag must be a non-empty string')
     }
+  }
+
+  if (item.only_sold_in != null && (typeof item.only_sold_in !== 'string' || item.only_sold_in.length === 0)) {
+    errors.push('Only sold in must be a city, or null for every city')
   }
 
   return { isValid: errors.length === 0, errors }

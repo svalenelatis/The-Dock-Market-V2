@@ -69,8 +69,8 @@ describe('checkPlan', () => {
     expect(checkPlan([buy('Grain', 2), sell('Grain', 3)], ship)).toMatch(/Action 2: not enough Grain/)
   })
 
-  it('refuses retired and unpriced items, except selling retired ones', () => {
-    expect(checkPlan([buy('Amber', 1)], ship)).toMatch(/Amber isn't traded there/)
+  it('refuses unpriced items, and buying retired ones', () => {
+    expect(checkPlan([buy('Amber', 1)], ship)).toMatch(/Amber isn't sold there/)
     expect(checkPlan([buy('Unobtainium', 1)], ship)).toMatch(/isn't traded there/)
     expect(checkPlan([sell('Amber', 1)], { ...ship, cargo: { Amber: 1 } })).toBeNull()
   })
@@ -111,6 +111,25 @@ describe('with a database', () => {
         p_transaction_type: 'BUY', p_actions: { action: [buy('Grain', 2)] }, p_travel_days: 5, p_cargo: 4,
       }),
     }])
+  })
+
+  it('only sells an item in the city that sells it, and buys it anywhere', async () => {
+    const trade = () => Object.assign(fake.tables(), { transactions: [arrived([sell('Iron', 1), buy('Iron', 1)])] })
+    const iron = (only_sold_in) => useSeed({ price_sheets: [{ city_id: 'port', item_id: 'iron', price: 20, stock_level: 1, items: { name: 'Iron', active: true, only_sold_in, base_price: 20 } }] })
+    const filled = () => fake.tables().transactions.find((t) => t.id === 't1').results.map((r) => r.filled)
+
+    iron('far')
+    await expect(send([buy('Iron', 1)])).rejects.toThrow("Iron isn't sold there")
+    await expect(send([sell('Iron', 1)])).resolves.toBeTruthy()
+    trade() // sent before the item was limited to one city
+    await runTransactionProcessing(3)
+    expect(filled()).toEqual([1, 0])
+
+    iron('port')
+    await expect(send([buy('Iron', 1)])).resolves.toBeTruthy()
+    trade()
+    await runTransactionProcessing(3)
+    expect(filled()).toEqual([1, 1])
   })
 
   it('does not send a ship to a retired city, but settles one already on its way', async () => {
