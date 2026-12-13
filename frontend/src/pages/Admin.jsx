@@ -1,42 +1,35 @@
 import { useState } from 'react'
-import { useAuth } from '../contexts/AuthContext'
 import TabNavigation from '../components/admin/TabNavigation'
-import PlayerSearchTab from '../components/admin/PlayerSearchTab'
-import GameControlTab from '../components/admin/GameControlTab'
-import GameObjectsTab from '../components/admin/GameObjectsTab'
-import ConfigurationTab from '../components/admin/ConfigurationTab'
+import Overview from '../components/admin/Overview'
+import Players from '../components/admin/Players'
+import Market from '../components/admin/Market'
+import World from '../components/admin/World'
+import Settings from '../components/admin/Settings'
+import Admins from '../components/admin/Admins'
+import { useAdminRole } from '../hooks/useAdminRole'
 
-const TABS = [
-  { id: 'player-search', label: 'Player Search' },
-  { id: 'game-control', label: 'Game Control' },
-  { id: 'game-objects', label: 'Game Objects' },
-  { id: 'configuration', label: 'Configuration' },
+const SECTIONS = [
+  { id: 'overview', label: 'Overview', Section: Overview },
+  { id: 'players', label: 'Players', Section: Players },
+  { id: 'market', label: 'Market', Section: Market },
+  { id: 'world', label: 'World', Section: World },
+  { id: 'settings', label: 'Settings', Section: Settings },
+  { id: 'admins', label: 'Admins', Section: Admins, superAdminOnly: true },
 ]
 
-/**
- * Admin panel with tabbed interface for all administrative operations.
- * Access control is handled by the AdminRoute wrapper in router.jsx.
- *
- * Tabs: Player Search, Game Control, Game Objects, Configuration
- */
+/** The admin panel. AdminRoute keeps other users out, and the backend checks every request. */
 export default function Admin() {
-  const [activeTab, setActiveTab] = useState('player-search')
-  const { session } = useAuth()
-  const token = session?.access_token
+  const [active, setActive] = useState('overview')
+  const { role } = useAdminRole()
+  const sections = SECTIONS.filter((s) => !s.superAdminOnly || role === 'super_admin')
+  const { Section } = SECTIONS.find((s) => s.id === active)
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
       <h1 className="text-2xl font-bold text-gray-800 mb-6">Admin Panel</h1>
-
-      {/* Tab Navigation */}
-      <TabNavigation tabs={TABS} activeTab={activeTab} onTabChange={setActiveTab} />
-
-      {/* Content Area */}
+      <TabNavigation tabs={sections} activeTab={active} onTabChange={setActive} />
       <div className="bg-white rounded-lg shadow p-6">
-        {activeTab === 'player-search' && <PlayerSearchTab />}
-        {activeTab === 'game-control' && <GameControlTab token={token} />}
-        {activeTab === 'game-objects' && <GameObjectsTab token={token} />}
-        {activeTab === 'configuration' && <ConfigurationTab token={token} />}
+        <Section />
       </div>
     </main>
   )

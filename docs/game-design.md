@@ -4,7 +4,7 @@ How Dock Market plays, as the code works today. For how it is built, see [archit
 
 ## Player loop
 
-1. A player signs up and verifies their email. A database trigger creates their player record with Katu as home port.
+1. A player signs up and verifies their email. A database trigger creates their player record with Katu as home port, or another open city if Katu is retired.
 2. **Onboarding:** they name a ship, and receive that ship, one factory and starting gold. The factory's output is picked at random from a list.
 3. They load cargo from their inventory onto a docked ship.
 4. They send the ship to one city with a list of buys and sells. The ship is now `TRAVELING`.
@@ -40,6 +40,7 @@ Everything runs on numbered game days. **One game day is 24 real hours** by defa
 - **Partial purchases:** if gold is short, the ship buys as many as it can afford. The trade still counts as completed.
 - The trade records what was bought and sold, and at what price. Players can't see that yet.
 - **Retired items** can be sold but not bought. If one is retired while a ship is on its way to buy it, the ship buys none.
+- **Retired cities** can't be traded with or used as a home port. Ships already on their way still trade there.
 - If an action is invalid on arrival, such as an item with no price there, the whole trade fails with no effect and the ship sails home.
 - Player trades don't move prices, and cities have unlimited stock.
 
@@ -69,7 +70,9 @@ Tags are the only thing that changes demand. A tag can affect named items (`good
 | Random event | Each day, each city has a chance of one, set by `random_tag_chance` (25% by default). It lasts 3–7 days. |
 | Price override | Created by an admin for one city |
 
-A temporary tag starts affecting prices the day after it begins, and affects as many days as it lasts. A deleted tag stops affecting prices, even in cities that still have it. Retired items keep their last price.
+A temporary tag starts affecting prices the day after it begins, and affects as many days as it lasts. A deleted tag stops affecting prices, even in cities that still have it. Retired items and cities keep their last prices.
+
+**An admin can set a price directly.** It moves back toward its target from the next day. A price override changes the target itself.
 
 ## Factories
 
@@ -81,6 +84,15 @@ A temporary tag starts affecting prices the day after it begins, and affects as 
 ## Archived players
 
 An archived player can't trade, move cargo or finish onboarding, and their factories pause. Ships already at sea finish their trips.
+
+## Resetting the game
+
+An admin can start the game over.
+
+- **Deleted:** every player's gold, items, ships, factories and trades, plus events and temporary price overrides.
+- **Kept:** accounts, admins, home ports, cities, items, permanent tags and overrides, and settings.
+
+Prices return to base, players go through onboarding again, and the clock is paused on day 1.
 
 ## Starting state
 

@@ -22,11 +22,12 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | Sending ships, settling trades, returns | [game/trades.js](../backend/game/trades.js), [Transactions.jsx](../frontend/src/pages/Transactions.jsx) |
 | Factory production | [game/factories.js](../backend/game/factories.js) |
 | Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
-| Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 016. |
+| Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). The signup trigger is in migration 021. |
+| Resetting the game | [game/reset.js](../backend/game/reset.js), and `reset_game` in migration 021 |
 | Game settings and their defaults | [game/settings.js](../backend/game/settings.js) |
 | The clock: current day, pausing, day length | [game/clock.js](../backend/game/clock.js), [ClockWidget.jsx](../frontend/src/components/admin/ClockWidget.jsx) |
 | What happens each day | [game/day.js](../backend/game/day.js) |
-| Admin panel | [components/admin/](../frontend/src/components/admin/) and [routes/admin/](../backend/routes/admin/) |
+| Admin panel | [Admin.jsx](../frontend/src/pages/Admin.jsx), [components/admin/](../frontend/src/components/admin/) and [routes/admin/](../backend/routes/admin/) |
 | Starting cities, items and tags | [seed.sql](../supabase/seed.sql) |
 
 ## How the backend is organized
@@ -42,7 +43,7 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | `unwrap(result, 'Ship')` in `lib/errors.js` | Get the data from a Supabase result, or throw. Missing rows become 404 and duplicates 409. Other database errors become 500 without details. |
 | `assertValid`, `firstRow` in `utils/http.js` | Throw if a validator found problems, or if an update matched nothing |
 
-**Tests:** [fakeSupabase.js](../backend/test-utils/fakeSupabase.js) is an in-memory database for testing game code and routes. Database functions and migrations are tested on real Postgres, in memory, in [database.test.js](../backend/test-utils/database.test.js).
+**Tests:** [fakeSupabase.js](../backend/test-utils/fakeSupabase.js) is an in-memory database for testing game code and routes. Database functions and migrations are tested on real Postgres, in memory, in [database.test.js](../backend/test-utils/database.test.js). [Admin.test.jsx](../frontend/src/pages/Admin.test.jsx) uses the admin panel against the real routes, so it needs the backend's packages installed.
 
 ## Authentication
 
@@ -67,8 +68,7 @@ The service role key must never reach the frontend.
 
 - **Anyone can read:** cities, items, city tags and assignments, price sheets, map bounds, configurations and the game clock.
 - **Players can read their own:** player record, ships, inventories, trades and factories.
-- **No browser writes to player data.** Migrations 005 and 015 removed them. Don't add client write policies.
-- `map_config` still has write policies for admins from migration 010. Nothing uses them.
+- **The browser can't write to any game table,** even for admins. Migrations 005, 015 and 021 removed the old write policies. Don't add any.
 
 ## Game days
 
@@ -97,17 +97,19 @@ The clock is one row in `game_clock`: the current day, the day length and when t
 
 | Function | Effect |
 |---|---|
-| `adjust_player_gold(player, delta)` | Adds to gold |
+| `adjust_player_gold(player, delta)` | Adds to gold. Never goes below 0. |
 | `adjust_player_item(player, item, delta)` | Adds to an inventory row. Never goes below 0, and the row is deleted at 0. |
 | `adjust_ship_item(ship, item, delta)` | The same for ship cargo |
 | `transfer_item` | Moves items between an inventory and docked ships |
 | `dispatch_ship` | Marks a docked ship as traveling and creates its trade |
 | `complete_onboarding` | Gives a new player their gold, ship and factory, once |
+| `free_ship` | Cancels a ship's trip and docks it, with its cargo aboard |
+| `reset_game` | Starts the game over |
 | `start_next_day`, `pause_clock`, `resume_clock`, `set_day_length` | The only way to change the clock |
 
-`transfer_item`, `dispatch_ship` and `complete_onboarding` each do a whole player action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the player, which `unwrap` passes on. Only the service role can call these functions.
+`transfer_item`, `dispatch_ship`, `complete_onboarding`, `free_ship` and `reset_game` each do a whole action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the user, which `unwrap` passes on. Only the service role can call these functions.
 
-**An `UPDATE` in a database function needs a `WHERE`.** Supabase rejects it otherwise when called through the API, even though it works in the SQL editor.
+**An `UPDATE` or `DELETE` in a database function needs a `WHERE`.** Supabase rejects it otherwise when called through the API, even though it works in the SQL editor.
 
 ### How trades stay safe
 
@@ -123,13 +125,31 @@ The clock is one row in `game_clock`: the current day, the day length and when t
 
 On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and waits up to 30 seconds for a running day. Railway's draining time must be longer than that, or it will stop the process first.
 
-## Admin routes
+## Admin panel
+
+| Section | Routes under `/api/admin` |
+|---|---|
+| Overview | `/clock`, `/game` |
+| Players | `/players`, `/ships`, `/factories` |
+| Market | `/market`, `/price-overrides` |
+| World | `/items`, `/cities`, `/city-tags`, `/map` |
+| Settings | `/settings` |
+| Admins (super admins only) | `/admins` |
+
+**On the page:**
+- Build forms with [AdminForm.jsx](../frontend/src/components/admin/AdminForm.jsx). It sends each field in its real type, so numbers aren't sent as text.
+- Read with `useAdminData` and change with `useAdminApi`, both in [useAdmin.js](../frontend/src/components/admin/useAdmin.js). After a change, call `reload()` instead of using the response as the new data.
+- Use `ActionButton` in [ui.jsx](../frontend/src/components/admin/ui.jsx) for buttons that change something, with `confirm` if it can't be undone.
+- Add a test to `Admin.test.jsx` for each new form.
+
+**In the routes:**
 
 - Protect them with `router.use(adminAuth)`, which is the default export of `middleware/admin.js`.
 - Validate input with [admin-validators.js](../backend/utils/admin-validators.js).
 - Record changes with `recordAudit` from [audit.js](../backend/utils/audit.js), after saving them. It logs its own failures and never throws.
+- Wrap changes that a running day could overwrite in `runExclusive`, as setting a price does.
 
-**Price overrides have no table of their own.** Each is a city tag with `is_admin_override = true` plus an assignment to a city. The market treats it like any other tag. The flag is on `city_tags`, not on the assignment.
+**Price overrides have no table of their own.** Each is a city tag with `is_admin_override = true` plus an assignment to a city. The tag is deleted when the override ends. The market treats it like any other tag. The flag is on `city_tags`, not on the assignment.
 
 **Tag effects** are stored as `{ "goods": { "Iron": 0.3 }, "tags": { "Luxury Goods": -0.1 } }`.
 
@@ -146,7 +166,7 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 | `/admin` | Admin panel | Yes | `AdminRoute` |
 
 - **`ProtectedRoute`** sends signed-out users to `/auth`, and players who haven't finished onboarding to `/onboarding`.
-- **`AdminRoute`** only hides the page. The backend checks every admin request again.
+- **`AdminRoute`** only hides the page, using `useAdminRole`. The backend checks every admin request again.
 
 **To add a page:**
 1. Create it in `src/pages/`.

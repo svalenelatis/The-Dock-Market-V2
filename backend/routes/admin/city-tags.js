@@ -2,10 +2,11 @@ const { Router } = require('express')
 const adminAuth = require('../../middleware/admin')
 const supabase = require('../../lib/supabase')
 const { UserError, unwrap } = require('../../lib/errors')
-const { assignTag } = require('../../game/market')
+const { assignTag, removeAssignment } = require('../../game/market')
 const { validateCityTag, sanitizeString } = require('../../utils/admin-validators')
 const { recordAudit } = require('../../utils/audit')
-const { route, assertValid, firstRow } = require('../../utils/http')
+const { route, assertValid } = require('../../utils/http')
+const setActive = require('./setActive')
 
 const router = Router()
 router.use(adminAuth)
@@ -21,16 +22,16 @@ function tagFields(body) {
   return fields
 }
 
-/** GET /api/admin/city-tags */
+/** GET /api/admin/city-tags. Price overrides are tags too, but have their own routes. */
 router.get('/', route(async (req, res) => {
-  res.json(unwrap(await supabase.from('city_tags').select('*').order('name', { ascending: true }), 'City tags'))
+  res.json(unwrap(await supabase.from('city_tags').select('*').eq('is_admin_override', false).order('name', { ascending: true }), 'City tags'))
 }))
 
 /** POST /api/admin/city-tags */
 router.post('/', route(async (req, res) => {
   assertValid(validateCityTag(req.body))
   const fields = tagFields(req.body)
-  const tag = unwrap(await supabase.from('city_tags').insert(fields).select().single(), 'City tag')
+  const tag = unwrap(await supabase.from('city_tags').insert(fields).select().single(), 'A tag with this name')
   await recordAudit(req, 'CREATE', 'city_tag', tag.id, fields)
   res.status(201).json(tag)
 }))
@@ -47,22 +48,8 @@ router.put('/:id', route(async (req, res) => {
   res.json(tag)
 }))
 
-/** DELETE /api/admin/city-tags/:id. The tag is kept but stops affecting prices. */
-router.delete('/:id', route(async (req, res) => {
-  const { id } = req.params
-  firstRow(unwrap(await supabase.from('city_tags').update({ active: false }).eq('id', id).select('id'), 'City tag'), 'City tag')
-  await recordAudit(req, 'DELETE', 'city_tag', id)
-  res.json({ message: 'City tag deleted' })
-}))
-
-/** GET /api/admin/city-tags/assignments: which cities have which tags now. */
-router.get('/assignments', route(async (req, res) => {
-  res.json(unwrap(await supabase
-    .from('city_tag_assignments')
-    .select('id, city_id, tag_id, is_permanent, expires_on_day, active, assigned_at, cities(name), city_tags(name, description)')
-    .eq('active', true)
-    .order('assigned_at', { ascending: false }), 'City tags'))
-}))
+/** PUT /api/admin/city-tags/:id/active. A retired tag stops affecting prices, even in cities that have it. */
+router.put('/:id/active', setActive({ table: 'city_tags', entity: 'city_tag', what: 'City tag' }))
 
 /** POST /api/admin/city-tags/assignments. Body: { city_id, tag_id, is_permanent, days } */
 router.post('/assignments', route(async (req, res) => {
@@ -77,8 +64,7 @@ router.post('/assignments', route(async (req, res) => {
 
 /** DELETE /api/admin/city-tags/assignments/:id */
 router.delete('/assignments/:id', route(async (req, res) => {
-  const assignment = firstRow(unwrap(await supabase
-    .from('city_tag_assignments').delete().eq('id', req.params.id).select(), 'Assignment'), 'Assignment')
+  const assignment = await removeAssignment(req.params.id)
   await recordAudit(req, 'DELETE', 'city_tag_assignment', assignment.id, assignment)
   res.json(assignment)
 }))

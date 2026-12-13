@@ -89,6 +89,22 @@ New to the codebase? Start with [docs/game-design.md](docs/game-design.md), then
    npm run dev
    ```
 
+4. **Set up the database**
+   ```bash
+   npx supabase link
+   npx supabase db push --remote
+   ```
+   Then run `supabase/seed.sql` in the Supabase SQL editor to add the starting cities, items and tags.
+
+5. **Make yourself an admin**
+
+   Sign up in the app and verify your email. Then run this in the SQL editor, with your email:
+   ```sql
+   INSERT INTO admin_users (id, email, role)
+   SELECT id, email, 'super_admin' FROM auth.users WHERE email = 'you@example.com';
+   ```
+   Reload the app and open **Admin**. You can add other admins there.
+
 ### Environment Variables
 
 **Backend** (`.env`):

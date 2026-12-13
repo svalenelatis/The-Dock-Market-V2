@@ -70,7 +70,7 @@ describe('with a database', () => {
     fake = createFakeSupabase({
       players: [{ id: 'p1', gold: 100, home_port_id: 'home' }],
       ships: [{ id: 's1', player_id: 'p1', speed: 1, cargo_capacity: 10, status: 'READY' }],
-      cities: [{ id: 'home', location: { x: 0, y: 0 } }, { id: 'port', location: { x: 3, y: 4 } }],
+      cities: [{ id: 'home', active: true, location: { x: 0, y: 0 } }, { id: 'port', active: true, location: { x: 3, y: 4 } }],
       price_sheets: [{ city_id: 'port', price: 10, items: { name: 'Grain', active: true } }],
       ship_inventories: [{ id: 'si', ship_id: 's1', item_name: 'Iron', quantity: 4 }],
       configurations: [{ key: 'max_trade_actions', value: 2 }],
@@ -96,6 +96,14 @@ describe('with a database', () => {
         p_transaction_type: 'BUY', p_actions: { action: [buy('Grain', 2)] }, p_travel_days: 5, p_cargo: 4,
       }),
     }])
+  })
+
+  it('does not send a ship to a retired city, but settles one already on its way', async () => {
+    useSeed({ transactions: [arrived([buy('Grain', 1)])] })
+    fake.tables().cities[1].active = false
+    await expect(send([buy('Grain', 1)])).rejects.toThrow('no longer open for trade')
+    expect(await runTransactionProcessing(3)).toMatchObject({ processed: 1, failed: 0 })
+    expect(fake.tables().transactions).toHaveLength(2) // and it comes home
   })
 
   it('uses the ship speed setting in both directions', async () => {

@@ -1,5 +1,5 @@
 const supabase = require('../lib/supabase')
-const { unwrap } = require('../lib/errors')
+const { UserError, unwrap } = require('../lib/errors')
 const { createChildLogger } = require('../lib/logger')
 const { validateConfiguration } = require('../utils/admin-validators')
 
@@ -29,4 +29,27 @@ async function getSetting(key) {
   return DEFAULTS[key]
 }
 
-module.exports = { getSetting, DEFAULTS }
+/** Every setting the game uses. */
+async function getAllSettings() {
+  const keys = Object.keys(DEFAULTS)
+  const values = await Promise.all(keys.map(getSetting))
+  return Object.fromEntries(keys.map((key, i) => [key, values[i]]))
+}
+
+/**
+ * @param {string} key
+ * @param {unknown} value
+ * @param {() => Promise<void>} [check] - Further checks on a valid value
+ * @returns {Promise<{ previous: unknown }>}
+ */
+async function saveSetting(key, value, check) {
+  if (!Object.hasOwn(DEFAULTS, key)) throw new UserError('Setting not found', 404)
+  const { isValid, errors } = validateConfiguration(key, value)
+  if (!isValid) throw new UserError(errors.join('. '))
+  if (check) await check()
+  const previous = await getSetting(key)
+  unwrap(await supabase.from('configurations').upsert({ key, value }, { onConflict: 'key' }), 'Setting')
+  return { previous }
+}
+
+module.exports = { getSetting, getAllSettings, saveSetting, DEFAULTS }

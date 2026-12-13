@@ -10,8 +10,8 @@
  * embedded relations directly on the row (e.g. price_sheets rows carry
  * `items: { name }`).
  *
- * The larger database functions (transfer_item, dispatch_ship,
- * complete_onboarding) are tested against real Postgres in
+ * The larger database functions (transfer_item, dispatch_ship, free_ship,
+ * complete_onboarding, reset_game) are tested against real Postgres in
  * test-utils/database.test.js. Here, stub their answers with onRpc().
  */
 function createFakeSupabase(seed = {}) {
@@ -22,6 +22,8 @@ function createFakeSupabase(seed = {}) {
   const rpcStubs = new Map()
   let idSeq = 0
 
+  /** row['a'], or row.a.b for a filter on a joined row ('a.b'). */
+  const value = (row, col) => col.split('.').reduce((v, key) => v?.[key], row)
   const copy = (row) => JSON.parse(JSON.stringify(row))
 
   function from(table) {
@@ -34,7 +36,7 @@ function createFakeSupabase(seed = {}) {
         return builder
       },
       match(query) { for (const [col, val] of Object.entries(query)) builder.eq(col, val); return builder },
-      eq(col, val) { state.filters.push((r) => r[col] === val); return builder },
+      eq(col, val) { state.filters.push((r) => value(r, col) === val); return builder },
       neq(col, val) { state.filters.push((r) => r[col] !== val); return builder },
       lte(col, val) { state.filters.push((r) => r[col] != null && r[col] <= val); return builder },
       in(col, vals) { state.filters.push((r) => vals.includes(r[col])); return builder },
@@ -85,7 +87,7 @@ function createFakeSupabase(seed = {}) {
 
       switch (state.op) {
         case 'select':
-          return { data: hit.map(copy), error: null }
+          return { data: hit.map(copy), count: hit.length, error: null }
         case 'update':
           for (const r of hit) Object.assign(r, copy(state.payload))
           return { data: state.returning ? hit.map(copy) : null, error: null }
@@ -139,8 +141,8 @@ function createFakeSupabase(seed = {}) {
     switch (fn) {
       case 'adjust_player_gold': {
         const p = tables.players.find((r) => r.id === args.p_player_id)
-        if (!p) return { data: null, error: { message: 'Player not found' } }
-        p.gold = Math.round((Number(p.gold) + args.p_delta) * 100) / 100
+        if (!p) return { data: null, error: { code: 'GM404', message: 'Player not found' } }
+        p.gold = Math.max(Math.round((Number(p.gold) + args.p_delta) * 100) / 100, 0)
         return { data: p.gold, error: null }
       }
       case 'adjust_player_item':

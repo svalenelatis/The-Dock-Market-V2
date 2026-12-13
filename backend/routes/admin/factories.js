@@ -43,7 +43,7 @@ router.delete('/:id', route(async (req, res) => {
   const factory = firstRow(unwrap(await supabase
     .from('factories').delete().eq('id', req.params.id).select(), 'Factory'), 'Factory')
   await recordAudit(req, 'DELETE', 'factory', factory.id, factory)
-  res.json({ message: 'Factory deleted successfully' })
+  res.json({ id: factory.id })
 }))
 
 module.exports = router

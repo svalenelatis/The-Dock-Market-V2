@@ -74,12 +74,9 @@ async function createShip(playerId, { name, speed, cargo_capacity }) {
     .single(), 'Ship')
 }
 
-/**
- * Throw unless every name is a real item. A factory with an unknown item would
- * fail to save its results every time it ran.
- */
+/** Throw unless every name is a real item. */
 async function requireItems(names) {
-  const wanted = [...new Set(names)].filter((name) => name !== 'Gold')
+  const wanted = [...new Set(names)]
   if (wanted.length === 0) return
   const found = unwrap(await supabase.from('items').select('name').in('name', wanted), 'Items').map((i) => i.name)
   const unknown = wanted.filter((name) => !found.includes(name))
@@ -103,8 +100,49 @@ async function createFactory(playerId, factory) {
     .single(), 'Factory')
 }
 
+/** A factory with an unknown item would fail to save its results every time it ran. Gold is allowed. */
 async function requireFactoryItems({ input_requirements, output_production }) {
-  await requireItems([output_production.item, ...input_requirements.map((i) => i.item)])
+  await requireItems([output_production.item, ...input_requirements.map((i) => i.item)].filter((name) => name !== 'Gold'))
+}
+
+// Admin changes. Amounts are added, or subtracted if negative, and stop at zero.
+
+/** @returns {Promise<number>} Their gold afterwards */
+async function changeGold(playerId, amount) {
+  return Number(await adjustPlayerGold(playerId, amount))
+}
+
+/** @returns {Promise<number>} The quantity afterwards */
+async function changeInventory(playerId, itemName, amount) {
+  await requirePlayer(playerId)
+  if (amount > 0) await requireItems([itemName])
+  return adjustPlayerItem(playerId, itemName, amount)
+}
+
+/** The same for a ship's hold, which has limited space. */
+async function changeCargo(shipId, itemName, amount) {
+  const { cargo_capacity } = unwrap(await supabase.from('ships').select('cargo_capacity').eq('id', shipId).single(), 'Ship')
+  if (amount > 0) {
+    await requireItems([itemName])
+    const cargo = unwrap(await supabase.from('ship_inventories').select('quantity').eq('ship_id', shipId), 'Cargo')
+    const space = cargo_capacity - cargo.reduce((sum, row) => sum + row.quantity, 0)
+    if (amount > space) throw new UserError(`Not enough cargo space: room for ${Math.max(space, 0)} more`)
+  }
+  return adjustShipItem(shipId, itemName, amount)
+}
+
+/** Cancel a ship's trip and dock it at home, with its cargo aboard. */
+async function freeShip(shipId) {
+  return unwrap(await supabase.rpc('free_ship', { p_ship_id: shipId }).single(), 'Ship')
+}
+
+/** Ships already heading home still arrive as planned. Later trips use the new home port. */
+async function setHomePort(playerId, cityId) {
+  await requirePlayer(playerId)
+  if (!cityId) throw new UserError('city_id is required')
+  const city = unwrap(await supabase.from('cities').select('name, active').eq('id', cityId).single(), 'City')
+  if (!city.active) throw new UserError(`${city.name} is retired, so it can't be a home port`)
+  unwrap(await supabase.from('players').update({ home_port_id: cityId }).eq('id', playerId), 'Player')
 }
 
 /** Pick a new player's factory from the starting_player_state setting. */
@@ -144,7 +182,13 @@ module.exports = {
   transferItem,
   createShip,
   createFactory,
+  requireItems,
   requireFactoryItems,
+  changeGold,
+  changeInventory,
+  changeCargo,
+  freeShip,
+  setHomePort,
   pickStartingFactory,
   startPlayer,
 }

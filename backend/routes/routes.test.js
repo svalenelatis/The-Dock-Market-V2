@@ -1,56 +1,37 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { createRequire } from 'module'
 
-// The whole Express app over HTTP, with an in-memory database. The token is the
-// user's ID. Nothing here contacts a real project.
-process.env.SUPABASE_URL ||= 'http://localhost'
-process.env.SUPABASE_ANON_KEY ||= 'test'
-process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test'
-process.env.FRONTEND_URL ||= 'http://localhost'
-
 const require = createRequire(import.meta.url)
-const supabase = require('../lib/supabase')
-const original = { from: supabase.from, rpc: supabase.rpc, createUserClient: supabase.createUserClient }
-supabase.createUserClient = () => ({ auth: { getClaims: async (token) => ({ data: { claims: { sub: token } }, error: null }) } })
-const { app } = require('../index')
-const { createFakeSupabase } = require('../test-utils/fakeSupabase')
+const { startTestServer } = require('../test-utils/testServer')
 
 let server
 let fake
 
-beforeAll(async () => {
-  server = app.listen(0, '127.0.0.1')
-  await new Promise((resolve) => server.once('listening', resolve))
-})
-afterAll(() => {
-  server.close()
-  Object.assign(supabase, original)
-})
+beforeAll(async () => { server = await startTestServer() })
+afterAll(() => server.close())
 
 beforeEach(() => {
-  fake = createFakeSupabase({
-    admin_users: [{ id: 'admin', role: 'admin' }],
+  fake = server.useDatabase({
+    admin_users: [{ id: 'admin', email: 'a@x.test', role: 'admin' }, { id: 'boss', email: 'b@x.test', role: 'super_admin' }],
     admin_audit_log: [],
     players: [
       { id: 'p1', email: 'ann_1@example.com', gold: 100, home_port_id: 'home', archived: false, onboarding_complete: false },
       { id: 'gone', email: 'ann21@example.com', gold: 5, home_port_id: 'home', archived: true, onboarding_complete: true },
     ],
-    cities: [{ id: 'home', name: 'Home', location: { x: 0, y: 0 } }],
+    cities: [{ id: 'home', name: 'Home', location: { x: 0, y: 0 }, active: true }],
     items: [{ id: 'i1', name: 'Grain', active: true }],
     ships: [{ id: 's1', player_id: 'p1', name: 'Gull', speed: 1, cargo_capacity: 10, status: 'READY' }],
     ship_inventories: [{ id: 'si', ship_id: 's1', item_name: 'Grain', quantity: 6 }],
     transactions: [],
     configurations: [{ key: 'max_trade_actions', value: 10 }],
     city_tags: [],
-      game_clock: [{ current_day: 4, day_length_minutes: 60, next_day_at: '2999-01-01T00:00:00Z', seconds_left: null }],
+    game_clock: [{ current_day: 4, day_length_minutes: 60, next_day_at: '2999-01-01T00:00:00Z', seconds_left: null }],
     city_tag_assignments: [],
   })
-  supabase.from = fake.client.from
-  supabase.rpc = fake.client.rpc
 })
 
 async function call(user, method, path, body) {
-  const res = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, {
+  const res = await fetch(`${server.url}/api${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', ...(user && { Authorization: `Bearer ${user}` }) },
     body: body && JSON.stringify(body),
@@ -107,12 +88,14 @@ describe('admin routes', () => {
   const ship = { player_id: 'p1', name: 'Tern', speed: 2, cargo_capacity: 20 }
 
   it('are for admins only', async () => {
-    for (const path of ['cities', 'city-tags', 'configurations', 'items', 'players/search?q=ann', 'price-overrides', 'stats', 'inventory/ship/s1']) {
+    for (const path of ['cities', 'city-tags', 'clock', 'game', 'items', 'map', 'market/home', 'players', 'players/p1', 'price-overrides', 'settings']) {
       expect((await call('p1', 'GET', `/admin/${path}`)).status, path).toBe(403)
     }
     expect((await call('p1', 'POST', '/admin/ships', ship)).status).toBe(403)
     expect((await call('p1', 'POST', '/admin/clock/run-day')).status).toBe(403)
-    expect((await call('admin', 'GET', '/admin/users')).status).toBe(403) // super admins only
+    expect((await call('p1', 'POST', '/admin/game/reset', { confirm: 'RESET' })).status).toBe(403)
+    expect((await call('admin', 'GET', '/admin/admins')).status).toBe(403) // super admins only
+    expect((await call('admin', 'POST', '/admin/admins', { email: 'ann_1@example.com', role: 'admin' })).status).toBe(403)
   })
 
   it('send one error shape', async () => {
@@ -140,25 +123,126 @@ describe('admin routes', () => {
     expect((await call('admin', 'DELETE', '/admin/ships/s1')).status).toBe(404)
   })
 
-  it('add items as a change, within the cargo space', async () => {
-    expect(await call('admin', 'POST', '/admin/inventory/ship/s1', { item_name: 'Grain', quantity: 4 })).toMatchObject({ status: 201, body: { quantity: 10 } })
-    expect((await call('admin', 'POST', '/admin/inventory/ship/s1', { item_name: 'Grain', quantity: 1 })).body.error).toMatch(/Remaining capacity: 0/)
-    expect((await call('admin', 'PUT', '/admin/inventory/ship/s1/Grain', { quantity: 3 })).body).toMatchObject({ quantity: 3 })
-    expect((await call('admin', 'POST', '/admin/inventory/player/p1', { item_name: 'Grain', quantity: 500 })).status).toBe(201)
+  it('give and take gold and items, stopping at zero', async () => {
+    const gold = (amount) => call('admin', 'POST', '/admin/players/p1/gold', { amount })
+    expect((await gold(25.5)).body).toEqual({ gold: 125.5 })
+    expect((await gold(-500)).body).toEqual({ gold: 0 })
+    for (const bad of [0, '5', 0.001, null]) expect((await gold(bad)).status, String(bad)).toBe(400)
+    expect((await call('admin', 'POST', '/admin/players/nobody/gold', { amount: 1 })).status).toBe(404)
+
+    const items = (item_name, amount) => call('admin', 'POST', '/admin/players/p1/items', { item_name, amount })
+    expect((await items('Grain', 500)).body).toEqual({ item_name: 'Grain', quantity: 500 })
+    expect((await items('Grain', -501)).body).toEqual({ item_name: 'Grain', quantity: 0 })
+    expect((await items('Grian', 1)).body.error).toBe('No such item: Grian')
+    expect((await items('Gold', 1)).status).toBe(400)
+    expect((await items('Grain', 1.5)).status).toBe(400)
+    expect(audits().map((a) => a.details)).toMatchObject([{ gold_change: 25.5 }, { gold_change: -500 }, { change: 500 }, { change: -501, quantity: 0 }])
+  })
+
+  it('load cargo within the space of the ship', async () => {
+    const cargo = (amount) => call('admin', 'POST', '/admin/ships/s1/cargo', { item_name: 'Grain', amount })
+    expect((await cargo(4)).body).toEqual({ item_name: 'Grain', quantity: 10 })
+    expect((await cargo(1)).body.error).toMatch(/room for 0 more/)
+    expect((await cargo(-3)).body).toEqual({ item_name: 'Grain', quantity: 7 })
+  })
+
+  it('show a player with their ships, cargo and trips', async () => {
+    fake.tables().ships[0].ship_inventories = [{ item_name: 'Grain', quantity: 6 }]
+    fake.tables().transactions.push({ id: 't1', player_id: 'p1', ship_id: 's1', status: 'PENDING', arrives_on_day: 6, cities: { name: 'Home' } })
+    expect((await call('admin', 'GET', '/admin/players/p1')).body).toMatchObject({
+      gold: 100, inventory: [], factories: [],
+      ships: [{ name: 'Gull', cargo: [{ item_name: 'Grain', quantity: 6 }], trip: { city: 'Home', arrives_on_day: 6 } }],
+    })
+    expect((await call('admin', 'GET', '/admin/players/nobody')).status).toBe(404)
+  })
+
+  it('only retire a city nobody lives in, and only allow open cities as a home port', async () => {
+    fake.tables().cities.push({ id: 'far', name: 'Far', active: true })
+    const retire = (id, active) => call('admin', 'PUT', `/admin/cities/${id}/active`, { active })
+    expect((await retire('home', false)).body.error).toMatch(/ann_1@example.com/)
+    expect((await retire('far', false)).body).toMatchObject({ active: false })
+    expect((await call('admin', 'PUT', '/admin/players/p1/home-port', { city_id: 'far' })).status).toBe(400)
+    expect((await retire('far', true)).body).toMatchObject({ active: true })
+    expect((await call('admin', 'PUT', '/admin/players/p1/home-port', { city_id: 'far' })).status).toBe(200)
+    expect(fake.tables().players[0].home_port_id).toBe('far')
+  })
+
+  it('do not rename items', async () => {
+    expect((await call('admin', 'PUT', '/admin/items/i1', { name: 'Wheat', base_price: 5 })).status).toBe(400)
+    expect((await call('admin', 'PUT', '/admin/items/i1', { base_price: 5, tags: ['Food'] })).body).toMatchObject({ name: 'Grain', base_price: 5, tags: ['Food'] })
+    expect((await call('admin', 'PUT', '/admin/items/i1', { base_price: 5.5 })).status).toBe(400)
+    expect((await call('admin', 'POST', '/admin/items', { name: 'Gold', base_price: 5 })).status).toBe(400)
+  })
+
+  it('set a price, which then drifts back', async () => {
+    fake.tables().price_sheets = [{ id: 'ps', city_id: 'home', item_id: 'i1', price: 11, integral: 4, items: { name: 'Grain', base_price: 10, active: true, tags: [] } }]
+    expect((await call('admin', 'PUT', '/admin/market/home/i1', { price: 50 })).status).toBe(200)
+    expect((await call('admin', 'GET', '/admin/market/home')).body).toMatchObject([{ name: 'Grain', price: 50, target: 11 }])
+    expect(fake.tables().price_sheets[0].integral).toBe(0)
+    for (const price of [0, '5', null]) expect((await call('admin', 'PUT', '/admin/market/home/i1', { price })).status).toBe(400)
+  })
+
+  it('delete the tag of a price override with it, so its name can be used again', async () => {
+    const override = { name: 'Festival', description: 'x', effects: { goods: { Grain: 1 }, tags: {} }, city_id: 'home', days: 2 }
+    expect((await call('admin', 'POST', '/admin/price-overrides', { ...override, effects: { goods: {}, tags: {} } })).status).toBe(400)
+    const { body } = await call('admin', 'POST', '/admin/price-overrides', override)
+    expect(body.assignment).toMatchObject({ city_id: 'home', is_permanent: false, expires_on_day: 6 })
+    fake.tables().city_tag_assignments[0].city_tags = { is_admin_override: true }
+    await call('admin', 'DELETE', `/admin/price-overrides/${body.assignment.id}?mode=expire`)
+    expect(fake.tables().city_tag_assignments[0].expires_on_day).toBe(5)
+    await call('admin', 'DELETE', `/admin/price-overrides/${body.assignment.id}`)
+    expect([fake.tables().city_tags, fake.tables().city_tag_assignments]).toEqual([[], []])
+  })
+
+  it('reset only when confirmed', async () => {
+    fake.onRpc('reset_game', () => ({ data: { current_day: 1 }, error: null }))
+    for (const body of [{}, { confirm: 'reset' }]) expect((await call('admin', 'POST', '/admin/game/reset', body)).status).toBe(400)
+    expect(fake.rpcCalls).toEqual([])
+    expect((await call('admin', 'POST', '/admin/game/reset', { confirm: 'RESET' })).body).toEqual({ clock: { current_day: 1 } })
+    expect(audits()).toMatchObject([{ entity_type: 'game', details: { players: 2, archivedPlayers: 1, ships: 1, shipsAtSea: 0 } }])
+  })
+
+  it('let super admins manage everyone but themselves', async () => {
+    expect((await call('boss', 'POST', '/admin/admins', { email: 'who@x.test', role: 'admin' })).status).toBe(404)
+    expect((await call('boss', 'POST', '/admin/admins', { email: ' Ann_1@Example.com ', role: 'admin' })).body).toMatchObject({ id: 'p1', role: 'admin' })
+    expect((await call('boss', 'PUT', '/admin/admins/p1', { role: 'super_admin' })).body.role).toBe('super_admin')
+    expect((await call('boss', 'PUT', '/admin/admins/p1', { role: 'owner' })).status).toBe(400)
+    expect((await call('boss', 'DELETE', '/admin/admins/boss')).status).toBe(400)
+    expect((await call('boss', 'PUT', '/admin/admins/boss', { role: 'admin' })).status).toBe(400)
+    expect((await call('boss', 'DELETE', '/admin/admins/p1')).status).toBe(200)
+    expect((await call('boss', 'GET', '/admin/admins')).body).toHaveLength(2)
+  })
+
+  it('only save settings the game knows, with items that exist', async () => {
+    const start = { starting_gold: 5, first_ship: { speed: 1, cargo_capacity: 5 }, first_factory: { possible_outputs: ['Grain'], possible_inputs: [], output_quantity: 1 } }
+    const put = (key, value) => call('admin', 'PUT', `/admin/settings/${key}`, { value })
+    expect((await put('starting_player_state', start)).status).toBe(200)
+    start.first_factory.possible_outputs = ['Grian']
+    expect((await put('starting_player_state', start)).body.error).toBe('No such item: Grian')
+    expect((await put('anything', 1)).status).toBe(404)
+    expect((await call('admin', 'GET', '/admin/settings')).body).toMatchObject({ max_trade_actions: 10, ship_speed_scalar: 1, starting_player_state: { starting_gold: 5 } })
+  })
+
+  it('check the edges of the map', async () => {
+    fake.tables().map_config = [{ id: 'm', x_min: -5, x_max: 5, y_min: -5, y_max: 5 }]
+    const bounds = { x_min: -8, x_max: 8, y_min: -5, y_max: 6 }
+    expect((await call('admin', 'PUT', '/admin/map', bounds)).body).toMatchObject(bounds)
+    expect((await call('admin', 'PUT', '/admin/map', { ...bounds, x_min: 8 })).status).toBe(400)
+    expect((await call('admin', 'PUT', '/admin/map', { x_min: 1 })).status).toBe(400)
   })
 
   it('search players literally, hiding archived ones', async () => {
-    const emails = async (query) => (await call('admin', 'GET', `/admin/players/search?q=${query}`)).body.map((p) => p.email)
+    const emails = async (query) => (await call('admin', 'GET', `/admin/players?q=${query}`)).body.map((p) => p.email)
     expect(await emails('ANN')).toEqual(['ann_1@example.com'])
-    expect(await emails('ann&includeArchived=true')).toHaveLength(2)
-    expect(await emails('n_1&includeArchived=true')).toEqual(['ann_1@example.com'])
+    expect(await emails('ann&archived=true')).toHaveLength(2)
+    expect(await emails('n_1&archived=true')).toEqual(['ann_1@example.com'])
   })
 
   it('only accept a whole number of trade actions', async () => {
     for (const value of [0, 2.5, '5', null]) {
-      expect((await call('admin', 'PUT', '/admin/configurations/max_trade_actions', { value })).status).toBe(400)
+      expect((await call('admin', 'PUT', '/admin/settings/max_trade_actions', { value })).status).toBe(400)
     }
-    expect((await call('admin', 'PUT', '/admin/configurations/max_trade_actions', { value: 3 })).body).toMatchObject({ value: 3 })
+    expect((await call('admin', 'PUT', '/admin/settings/max_trade_actions', { value: 3 })).body).toMatchObject({ value: 3 })
     expect(audits()).toMatchObject([{ details: { previous_value: 10, new_value: 3 } }])
   })
 

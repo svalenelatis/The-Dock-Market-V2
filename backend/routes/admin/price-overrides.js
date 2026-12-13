@@ -3,7 +3,7 @@ const adminAuth = require('../../middleware/admin')
 const supabase = require('../../lib/supabase')
 const { UserError, unwrap } = require('../../lib/errors')
 const { getCurrentDay } = require('../../game/clock')
-const { assignTag, requireDuration } = require('../../game/market')
+const { assignTag, removeAssignment, requireDuration } = require('../../game/market')
 const { validateCityTag, sanitizeString } = require('../../utils/admin-validators')
 const { recordAudit } = require('../../utils/audit')
 const { route, assertValid } = require('../../utils/http')
@@ -17,7 +17,7 @@ router.use(adminAuth)
 router.get('/', route(async (req, res) => {
   res.json(unwrap(await supabase
     .from('city_tag_assignments')
-    .select('*, city_tags!inner(*)')
+    .select('id, city_id, is_permanent, expires_on_day, cities(name), city_tags!inner(name, description, effects, is_admin_override)')
     .eq('active', true)
     .eq('city_tags.is_admin_override', true), 'Price overrides'))
 }))
@@ -26,6 +26,7 @@ router.get('/', route(async (req, res) => {
 router.post('/', route(async (req, res) => {
   const { name, description, effects, city_id, is_permanent, days } = req.body
   assertValid(validateCityTag({ name, description, effects }))
+  if (Object.keys({ ...effects.goods, ...effects.tags }).length === 0) throw new UserError('Add at least one effect')
   if (!city_id) throw new UserError('city_id is required')
   if (!is_permanent) requireDuration(days)
   unwrap(await supabase.from('cities').select('id').eq('id', city_id).single(), 'City')
@@ -42,7 +43,7 @@ router.post('/', route(async (req, res) => {
 
 /**
  * DELETE /api/admin/price-overrides/:id?mode=immediate|expire
- * "immediate" removes it now. "expire" removes it after the next day's prices.
+ * "immediate" removes it now. "expire" lets it affect one more day.
  */
 router.delete('/:id', route(async (req, res) => {
   const { id } = req.params
@@ -53,10 +54,14 @@ router.delete('/:id', route(async (req, res) => {
     .from('city_tag_assignments').select('id, city_id, tag_id, city_tags(is_admin_override)').eq('id', id).single(), 'Assignment')
   if (!assignment.city_tags?.is_admin_override) throw new UserError('Assignment is not an admin override')
 
-  const change = mode === 'immediate' ? { active: false } : { is_permanent: false, expires_on_day: (await getCurrentDay()) + 1 }
-  unwrap(await supabase.from('city_tag_assignments').update(change).eq('id', id), 'Assignment')
+  if (mode === 'immediate') {
+    await removeAssignment(id)
+  } else {
+    unwrap(await supabase.from('city_tag_assignments')
+      .update({ is_permanent: false, expires_on_day: (await getCurrentDay()) + 1 }).eq('id', id), 'Assignment')
+  }
   await recordAudit(req, 'DELETE', 'city_tag', assignment.tag_id, { assignment_id: id, city_id: assignment.city_id, mode })
-  res.json({ message: `Assignment ${mode === 'immediate' ? 'removed' : 'set to expire'}` })
+  res.json({ id, mode })
 }))
 
 module.exports = router

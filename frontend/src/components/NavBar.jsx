@@ -1,7 +1,6 @@
-import { useState, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import supabase from '../lib/supabase'
+import { useAdminRole } from '../hooks/useAdminRole'
 
 /**
  * Shared navigation bar displayed on all pages (except auth/landing).
@@ -14,30 +13,9 @@ import supabase from '../lib/supabase'
  * See docs/architecture.md (Frontend pages) before adding a page or link.
  */
 export default function NavBar() {
-  const { session, user, signOut } = useAuth()
+  const { session, signOut } = useAuth()
   const location = useLocation()
-  const [isAdmin, setIsAdmin] = useState(false)
-
-  // Check admin status for showing admin link
-  useEffect(() => {
-    if (!user || !session) {
-      setIsAdmin(false)
-      return
-    }
-
-    supabase
-      .from('admin_users')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-      .then(({ data, error }) => {
-        if (!error && data) {
-          setIsAdmin(data.role === 'admin' || data.role === 'super_admin')
-        } else {
-          setIsAdmin(false)
-        }
-      })
-  }, [user, session])
+  const isAdmin = Boolean(useAdminRole().role)
 
   function isActive(path) {
     return location.pathname === path

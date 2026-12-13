@@ -30,7 +30,7 @@ function sanitizeString(input) {
  * Validates an item payload.
  * Returns { isValid: true, errors: [] } iff:
  * - name is a non-empty string of 1–100 characters
- * - base_price is a number between 0 and 1,000,000 inclusive
+ * - base_price is a whole number between 0 and 1,000,000 inclusive
  * - components (if present) is an array of at most 10 non-empty strings
  * - tags (if present) is an array of at most 10 non-empty strings
  *
@@ -45,13 +45,13 @@ function validateItem(item) {
   }
 
   // Validate name
-  if (typeof item.name !== 'string' || item.name.length < 1 || item.name.length > 100) {
+  if (typeof item.name !== 'string' || item.name.trim().length < 1 || item.name.length > 100) {
     errors.push('Name must be a string between 1 and 100 characters')
   }
 
   // Validate base_price
-  if (typeof item.base_price !== 'number' || isNaN(item.base_price) || item.base_price < 0 || item.base_price > 1000000) {
-    errors.push('Base price must be a number between 0 and 1,000,000')
+  if (!Number.isInteger(item.base_price) || item.base_price < 0 || item.base_price > 1000000) {
+    errors.push('Base price must be a whole number between 0 and 1,000,000')
   }
 
   // Validate components (optional)
@@ -98,7 +98,7 @@ function validateCity(city) {
   }
 
   // Validate name
-  if (typeof city.name !== 'string' || city.name.length < 1 || city.name.length > 100) {
+  if (typeof city.name !== 'string' || city.name.trim().length < 1 || city.name.length > 100) {
     errors.push('Name must be a string between 1 and 100 characters')
   }
 
@@ -142,7 +142,7 @@ function validateCityTag(cityTag) {
   }
 
   // Validate name
-  if (typeof cityTag.name !== 'string' || cityTag.name.length < 1 || cityTag.name.length > 100) {
+  if (typeof cityTag.name !== 'string' || cityTag.name.trim().length < 1 || cityTag.name.length > 100) {
     errors.push('Name must be a string between 1 and 100 characters')
   }
 
@@ -189,37 +189,34 @@ function validateCityTag(cityTag) {
   return { isValid: errors.length === 0, errors }
 }
 
-/**
- * Validates a player update payload.
- * Returns { isValid: true, errors: [] } iff:
- * - gold (if present) is an integer between 0 and 999,999,999 inclusive
- * - home_port_id (if present) is a valid UUID format
- *
- * @param {object} body - The player update payload
- * @returns {{ isValid: boolean, errors: string[] }}
- */
-function validatePlayerUpdate(body) {
+/** A change to a player's gold: not zero, at most two decimals. */
+function validateGoldChange(body) {
+  const amount = body?.amount
+  const ok = typeof amount === 'number' && amount !== 0 && Math.abs(amount) <= 999999999 && Number(amount.toFixed(2)) === amount
+  return { isValid: ok, errors: ok ? [] : ['Amount must be a number other than 0, up to 999,999,999, with at most 2 decimals'] }
+}
+
+/** A change to how many of an item someone has: { item_name, amount } */
+function validateItemChange(body) {
   const errors = []
-
-  if (!body || typeof body !== 'object') {
-    return { isValid: false, errors: ['Body must be an object'] }
+  if (typeof body?.item_name !== 'string' || body.item_name.length < 1) errors.push('Choose an item')
+  if (!Number.isInteger(body?.amount) || body.amount === 0 || Math.abs(body.amount) > 99999) {
+    errors.push('Amount must be a whole number other than 0, up to 99,999')
   }
+  return { isValid: errors.length === 0, errors }
+}
 
-  // Validate gold
-  if (body.gold !== undefined) {
-    if (typeof body.gold !== 'number' || !Number.isInteger(body.gold) || body.gold < 0 || body.gold > 999999999) {
-      errors.push('Gold must be an integer between 0 and 999,999,999')
+/** The coordinates at the edges of the map. */
+function validateMapBounds(body) {
+  const errors = []
+  for (const axis of ['x', 'y']) {
+    const [min, max] = [body?.[`${axis}_min`], body?.[`${axis}_max`]]
+    if (![min, max].every((v) => typeof v === 'number' && Math.abs(v) <= 1000)) {
+      errors.push(`${axis} limits must be numbers between -1000 and 1000`)
+    } else if (min >= max) {
+      errors.push(`The lowest ${axis} must be less than the highest`)
     }
   }
-
-  // Validate home_port_id
-  if (body.home_port_id !== undefined) {
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-    if (typeof body.home_port_id !== 'string' || !uuidRegex.test(body.home_port_id)) {
-      errors.push('home_port_id must be a valid UUID format')
-    }
-  }
-
   return { isValid: errors.length === 0, errors }
 }
 
@@ -227,8 +224,8 @@ function validatePlayerUpdate(body) {
  * Validates a ship payload.
  * Returns { isValid: true, errors: [] } iff:
  * - name is a string of 1–50 characters
- * - speed is a number between 1 and 100 inclusive
- * - cargo_capacity is a number between 1 and 1000 inclusive
+ * - speed is a whole number between 1 and 100 inclusive
+ * - cargo_capacity is a whole number between 1 and 1000 inclusive
  *
  * @param {object} body - The ship payload
  * @returns {{ isValid: boolean, errors: string[] }}
@@ -241,47 +238,18 @@ function validateShip(body) {
   }
 
   // Validate name
-  if (typeof body.name !== 'string' || body.name.length < 1 || body.name.length > 50) {
+  if (typeof body.name !== 'string' || body.name.trim().length < 1 || body.name.length > 50) {
     errors.push('Name must be a string between 1 and 50 characters')
   }
 
   // Validate speed
-  if (typeof body.speed !== 'number' || isNaN(body.speed) || body.speed < 1 || body.speed > 100) {
-    errors.push('Speed must be a number between 1 and 100')
+  if (!Number.isInteger(body.speed) || body.speed < 1 || body.speed > 100) {
+    errors.push('Speed must be a whole number between 1 and 100')
   }
 
   // Validate cargo_capacity
-  if (typeof body.cargo_capacity !== 'number' || isNaN(body.cargo_capacity) || body.cargo_capacity < 1 || body.cargo_capacity > 1000) {
-    errors.push('Cargo capacity must be a number between 1 and 1000')
-  }
-
-  return { isValid: errors.length === 0, errors }
-}
-
-/**
- * Validates an inventory entry payload.
- * Returns { isValid: true, errors: [] } iff:
- * - item_name is a non-empty string
- * - quantity is an integer between 1 and 99,999 inclusive
- *
- * @param {object} body - The inventory entry payload
- * @returns {{ isValid: boolean, errors: string[] }}
- */
-function validateInventoryEntry(body) {
-  const errors = []
-
-  if (!body || typeof body !== 'object') {
-    return { isValid: false, errors: ['Body must be an object'] }
-  }
-
-  // Validate item_name
-  if (typeof body.item_name !== 'string' || body.item_name.length < 1) {
-    errors.push('item_name must be a non-empty string')
-  }
-
-  // Validate quantity
-  if (typeof body.quantity !== 'number' || !Number.isInteger(body.quantity) || body.quantity < 1 || body.quantity > 99999) {
-    errors.push('Quantity must be an integer between 1 and 99,999')
+  if (!Number.isInteger(body.cargo_capacity) || body.cargo_capacity < 1 || body.cargo_capacity > 1000) {
+    errors.push('Cargo capacity must be a whole number between 1 and 1000')
   }
 
   return { isValid: errors.length === 0, errors }
@@ -419,34 +387,15 @@ function validateConfiguration(key, value) {
   return { isValid: errors.length === 0, errors }
 }
 
-/**
- * Validates a configuration key format.
- * Returns { isValid: true, errors: [] } iff:
- * - key is 1–100 characters, alphanumeric + underscores only
- *
- * @param {string} key - The configuration key to validate
- * @returns {{ isValid: boolean, errors: string[] }}
- */
-function validateConfigKey(key) {
-  const errors = []
-
-  const configKeyRegex = /^[a-zA-Z0-9_]{1,100}$/
-  if (typeof key !== 'string' || !configKeyRegex.test(key)) {
-    errors.push('Key must be 1–100 characters, alphanumeric and underscores only')
-  }
-
-  return { isValid: errors.length === 0, errors }
-}
-
 module.exports = {
   sanitizeString,
   validateItem,
   validateCity,
   validateCityTag,
-  validatePlayerUpdate,
+  validateGoldChange,
+  validateItemChange,
+  validateMapBounds,
   validateShip,
-  validateInventoryEntry,
   validateFactory,
   validateConfiguration,
-  validateConfigKey,
 }

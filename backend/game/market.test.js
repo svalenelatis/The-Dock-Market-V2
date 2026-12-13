@@ -13,7 +13,7 @@ const GRAIN = { id: 'i-grain', name: 'Grain', base_price: 10, tags: ['Food'], ac
 
 function seed(overrides = {}) {
   return {
-    cities: [{ id: 'c1', name: 'Katu', volatility: 0 }],
+    cities: [{ id: 'c1', name: 'Katu', active: true, volatility: 0 }],
     items: [GRAIN],
     price_sheets: [{ id: 'ps1', city_id: 'c1', item_id: 'i-grain', price: 10, demand_setpoint: 1, integral: 0 }],
     city_tags: [],
@@ -81,7 +81,7 @@ describe('prices', () => {
   })
 
   it('keeps random movement within the city volatility', async () => {
-    useSeed(seed({ cities: [{ id: 'c1', name: 'Katu', volatility: 0.5 }] }))
+    useSeed(seed({ cities: [{ id: 'c1', name: 'Katu', active: true, volatility: 0.5 }] }))
     Math.random.mockReturnValue(1)
     await runMarketUpdate(10)
     expect(sheet().price).toBeCloseTo(10.5 * 1.05, 2)
@@ -102,7 +102,25 @@ describe('deleted tags', () => {
   })
 })
 
+describe('retired cities', () => {
+  it('keep their prices and get no events', async () => {
+    useSeed(seed({ cities: [{ id: 'c1', name: 'Katu', active: false, volatility: 0 }], city_tags: [{ id: 'ev', can_be_event: true, active: true }] }))
+    Math.random.mockReturnValue(0)
+    expect(await runMarketUpdate(10)).toMatchObject({ itemsUpdated: 0, tagsAdded: 0 })
+    expect(sheet().price).toBe(10)
+  })
+})
+
 describe('temporary tags', () => {
+  it('deletes the tag of an expired price override, but not of an event', async () => {
+    useSeed(seed({
+      city_tags: [{ id: 'override', is_admin_override: true }, { id: 'event', is_admin_override: false }],
+      city_tag_assignments: ['override', 'event'].map((id) => assignment({}, { id, tag_id: id, is_permanent: false, expires_on_day: 10 })),
+    }))
+    await runMarketUpdate(10)
+    expect(fake.tables().city_tags.map((t) => t.id)).toEqual(['event'])
+  })
+
   it('removes expired ones and keeps the rest', async () => {
     useSeed(seed({
       city_tag_assignments: [

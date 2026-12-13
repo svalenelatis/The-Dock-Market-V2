@@ -18,7 +18,7 @@ cd backend && npx vitest run     # one-off run; `npm test` starts watch mode
 
 # Frontend (port 5173)
 cd frontend && npm run dev
-cd frontend && npm test          # one-off run
+cd frontend && npm test          # one-off run. Needs backend/node_modules too.
 cd frontend && npm run build     # fails if a VITE_* variable is missing
 
 # Database
@@ -33,12 +33,14 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 
 - **Plain JavaScript and JSX**, no TypeScript. JSDoc comments are fine.
 - **The browser only reads game tables.** Writes go through the backend with the service role. Don't add client write policies.
-- **Calling the backend:** use `apiCall` from `frontend/src/lib/api.js`. A few admin components still call `fetch` directly; don't copy that.
+- **Calling the backend:** use `apiCall` from `frontend/src/lib/api.js`, or `useAdminApi` in the admin panel.
 - **Game rules live in `backend/game/`.** Routes check the request, call a game function and send the result.
 - **Routes** are wrapped in `route()` from `utils/http.js`. Read Supabase results with `unwrap()`, and throw `UserError` for messages the user should see.
 - **Player routes** use `middleware/player.js`, which sets `req.player`.
 - **Game time is a day number.** Rules are given the day and never read the date. Run days through `runExclusive` in `backend/lib/jobLock.js`, and change the clock only with its database functions. Change gold and items with the `adjust_*` database functions, never by writing absolute values.
 - **Admin routes** use `adminAuth`, validate with `utils/admin-validators.js`, and call `recordAudit` after saving.
+- **Admin forms** use `AdminForm`, and each needs a test in `frontend/src/pages/Admin.test.jsx`.
+- **Retire items, cities and tags** with their `active` flag; don't delete them.
 - **Pages inside `Layout`** don't render their own header or nav.
 - **Migrations:** add new ones; never edit applied ones. Apply the migration before deploying the code that needs it.
 - **Docs:** update the docs above in the same commit as the code. Don't create progress notes, resume files or summaries.
@@ -47,7 +49,7 @@ Tested on Node 22. Env vars are listed in `backend/.env.example` and `frontend/.
 
 - **Column names:** `ships.cargo_capacity`, `factories.factory_type`, and the table `admin_audit_log`. `is_admin_override` is on `city_tags`, not on the assignment.
 - **Filtering on a joined table** in Supabase needs `!inner`, as in `select('*, city_tags!inner(*)')`. Without it, the filter doesn't remove any parent rows.
-- **`UPDATE` in a database function needs a `WHERE`**, or Supabase rejects it when called through the API.
+- **`UPDATE` and `DELETE` in a database function need a `WHERE`**, or Supabase rejects it when called through the API.
 - **"JWT issued at future" (PGRST303)** is retried in `backend/lib/supabase.js`. Keep the retry until the project's PostgREST is confirmed to be 14.18 or later.
 
 ## History

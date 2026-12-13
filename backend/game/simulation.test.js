@@ -18,8 +18,8 @@ function baseSeed(overrides = {}) {
     players: [{ id: 'p1', gold: 100, home_port_id: HOME }],
     ships: [{ id: 's1', player_id: 'p1', speed: 1, status: 'TRAVELING' }],
     cities: [
-      { id: HOME, location: { x: 0, y: 0 } },
-      { id: PORT, location: { x: 3, y: 4 } },
+      { id: HOME, active: true, location: { x: 0, y: 0 } },
+      { id: PORT, active: true, location: { x: 3, y: 4 } },
     ],
     price_sheets: [
       { city_id: PORT, price: 10, items: { name: 'Grain', active: true } },

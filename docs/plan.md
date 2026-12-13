@@ -141,9 +141,9 @@ Dates are used in two database columns and 15 code files, including tests and th
 
 **Done when:** the same sequence of days gives the same results with a 1-hour day and a 24-hour day, using fixed random numbers.
 
-## Stage 4: Admin panel
+## Stage 4: Admin panel (done)
 
-Rebuilt one section at a time. Each section replaces its old version in the same commit. The shared dialog, tabs and settings editor are kept.
+Rebuilt one section at a time. Each section replaces its old version in the same commit. The shared dialog and tabs are kept. The settings editor was rebuilt too, because typing a comma in a list didn't work.
 
 | Section | Controls |
 |---|---|
@@ -173,12 +173,12 @@ Rebuilt one section at a time. Each section replaces its old version in the same
 | Saving a player's gold blanks their ships and factories until reselected | The panel replaces the player with a partial response. Home port and archive do the same. |
 
 **Tasks**
-- [ ] Database: city `active` flag, reset function, and removal of browser write policies on `map_config`
-- [ ] Routes that match the sections and call `backend/game/`
-- [ ] Build Overview, Players, Market, World, Settings and Admins, in that order
-- [ ] For every form, a test that passes its real output through the backend validator
-- [ ] Route tests for access control, gold and item changes, and reset
-- [ ] Document how to create the first admin on a new install
+- [x] Database: city `active` flag, reset function, and removal of browser write policies on `map_config`
+- [x] Routes that match the sections and call `backend/game/`
+- [x] Build Overview, Players, Market, World, Settings and Admins, in that order
+- [x] For every form, a test that passes its real output through the backend validator
+- [x] Route tests for access control, gold and item changes, and reset
+- [x] Document how to create the first admin on a new install
 
 **Done when:** every control you used in the last playtest works from the panel without touching Supabase, and every admin route has a screen or is deleted.
 

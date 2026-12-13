@@ -200,15 +200,119 @@ describe('the game clock', () => {
   })
 })
 
+describe('adjust_player_gold', () => {
+  it('stops at zero', async () => {
+    const adjust = async (delta) => Number((await rows('SELECT adjust_player_gold($1, $2) AS gold', [P1, delta]))[0].gold)
+    expect([await adjust(0.5), await adjust(-60), await adjust(3)]).toEqual([50.5, 0, 3])
+  })
+})
+
+describe('free_ship', () => {
+  const free = 'SELECT * FROM free_ship($1)'
+  const trade = (status) => db.query(`INSERT INTO transactions (player_id, ship_id, transaction_type, actions, target_city_id, arrives_on_day, status)
+    VALUES ($1, $2, 'BUY', '{}', $3, 9, $4)`, [P1, SHIP, PORT, status])
+  const atSea = () => db.query(`UPDATE ships SET status = 'TRAVELING' WHERE id = $1`, [SHIP])
+
+  it('cancels the trip and keeps the cargo aboard', async () => {
+    await db.query('SELECT transfer_item($1, $2, $3, $4, $5)', [P1, 'Grain', 4, null, SHIP])
+    await atSea()
+    await trade('PENDING')
+    await trade('COMPLETED')
+    expect(await rows(free, [SHIP])).toMatchObject([{ id: SHIP, status: 'READY' }])
+    expect(await aboard(SHIP)).toBe(4)
+    expect(await rows('SELECT status, failure_reason FROM transactions ORDER BY status')).toEqual([
+      { status: 'COMPLETED', failure_reason: null }, { status: 'FAILED', failure_reason: 'An admin cancelled this trip.' }])
+  })
+
+  it('frees a ship with no trade, but not one that is docked or being settled', async () => {
+    expect(await failure(free, [SHIP])).toMatchObject({ code: 'GM400' })
+    expect(await failure(free, [P1])).toMatchObject({ code: 'GM404' })
+    await atSea()
+    expect(await rows(free, [SHIP])).toHaveLength(1)
+    await atSea()
+    await trade('EXECUTING')
+    expect(await failure(free, [SHIP])).toMatchObject({ code: 'GM400' })
+  })
+})
+
+describe('reset_game', () => {
+  const count = async (sql) => Number((await rows(`SELECT count(*) AS n FROM ${sql}`))[0].n)
+
+  it('clears what players did, and keeps accounts and the world', async () => {
+    await db.exec(`
+      INSERT INTO factories (player_id, factory_type, output_production) VALUES ('${P1}', 'Wood', '{}');
+      INSERT INTO ship_inventories (ship_id, item_name, quantity) VALUES ('${SHIP}', 'Grain', 3);
+      INSERT INTO transactions (player_id, ship_id, transaction_type, actions, target_city_id, arrives_on_day) VALUES ('${P1}', '${SHIP}', 'BUY', '{}', '${PORT}', 9);
+      INSERT INTO city_tags (name, description, is_admin_override) VALUES ('Trait', 'x', false), ('Event', 'x', false), ('Lasting', 'x', true), ('Brief', 'x', true);
+      INSERT INTO city_tag_assignments (city_id, tag_id, is_permanent, expires_on_day)
+        SELECT '${PORT}', id, name IN ('Trait', 'Lasting'), CASE WHEN name IN ('Event', 'Brief') THEN 9 END FROM city_tags;
+      UPDATE price_sheets SET price = 99, integral = 5;
+      UPDATE game_clock SET current_day = 8, day_length_minutes = 10;
+      INSERT INTO game_day_steps (day, step, status) VALUES (8, 'market', 'done'), (8, 'trades', 'waiting');
+    `)
+    expect(await rows('SELECT current_day, next_day_at, seconds_left FROM reset_game()')).toEqual([{ current_day: 1, next_day_at: null, seconds_left: 600 }])
+    for (const table of ['ships', 'ship_inventories', 'factories', 'player_inventories', 'transactions', 'game_day_steps']) {
+      expect(await count(table), table).toBe(0)
+    }
+    expect(await count(`players WHERE gold = 0 AND NOT onboarding_complete AND home_port_id = '${HOME}'`)).toBe(2)
+    expect((await rows('SELECT name FROM city_tags ORDER BY name')).map((t) => t.name)).toEqual(['Event', 'Lasting', 'Trait'])
+    expect(await count('city_tag_assignments')).toBe(2)
+    expect(await count('price_sheets p JOIN items i ON i.id = p.item_id WHERE p.price = i.base_price AND integral = 0')).toBe(6)
+
+    // and everyone can start again
+    await rows('SELECT complete_onboarding($1, 100, $2, $3)', [P1, { name: 'New', speed: 1, cargo_capacity: 5 }, { factory_type: 'Wood', input_requirements: [], output_production: {} }])
+    expect(await count('ships')).toBe(1)
+  })
+
+  it('waits for a running day, but not for one that was cut off', async () => {
+    const step = (age) => db.exec(`DELETE FROM game_day_steps; INSERT INTO game_day_steps (day, step, status, alive_at) VALUES (2, 'market', 'running', now() - interval '${age}')`)
+    await step('5 seconds')
+    expect(await failure('SELECT reset_game()')).toMatchObject({ code: 'GM400' })
+    expect(await count('ships')).toBe(3)
+    await step('2 minutes')
+    await rows('SELECT reset_game()')
+    expect(await count('ships')).toBe(0)
+  })
+})
+
+describe('cities and items', () => {
+  it('have a price for each other, even when retired', async () => {
+    await db.exec(`UPDATE items SET active = false WHERE name = 'Iron'; INSERT INTO cities (name, location) VALUES ('New', '{"x":2,"y":2}')`)
+    expect(await rows(`SELECT i.name FROM price_sheets p JOIN items i ON i.id = p.item_id JOIN cities c ON c.id = p.city_id WHERE c.name = 'New'`)).toHaveLength(3)
+  })
+
+  it('give new players an open home port, Katu if possible', async () => {
+    const signUp = async (n) => {
+      const id = `00000000-0000-0000-0000-0000000000f${n}`
+      await db.query('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [id, `same@${n}.test`])
+      await db.query('UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1', [id])
+      return (await rows('SELECT username, home_port_id, onboarding_complete FROM players WHERE id = $1', [id]))[0]
+    }
+    expect(await signUp(1)).toEqual({ username: 'same', home_port_id: HOME, onboarding_complete: false })
+    await db.exec(`UPDATE cities SET active = false WHERE name = 'Katu'`)
+    expect(await signUp(2)).toMatchObject({ username: 'same-000000', home_port_id: PORT })
+  })
+})
+
+describe('admin_audit_log', () => {
+  it('keeps what an admin did after they are removed', async () => {
+    await db.exec(`INSERT INTO admin_users (id, email, role) VALUES ('${P1}', 'a@x.test', 'admin');
+      INSERT INTO admin_audit_log (admin_id, action, entity_type, entity_id) VALUES ('${P1}', 'CREATE', 'ship', 'x');
+      DELETE FROM admin_users`)
+    expect(await rows('SELECT admin_id FROM admin_audit_log')).toEqual([{ admin_id: P1 }])
+  })
+})
+
 describe('access', () => {
   it.each(['anon', 'authenticated'])('%s cannot call the game functions', async (role) => {
     await db.exec(`SET LOCAL ROLE ${role}`)
     expect(await failure('SELECT transfer_item($1, $2, $3, $4, $5)', [P1, 'Grain', 1, null, SHIP])).toMatchObject({ code: '42501' })
     expect(await failure('SELECT complete_onboarding($1, 1, $2, $3)', [P2, {}, {}])).toMatchObject({ code: '42501' })
-    for (const call of ['start_next_day(1)', 'pause_clock()', 'resume_clock()', 'set_day_length(1)']) {
+    for (const call of ['start_next_day(1)', 'pause_clock()', 'resume_clock()', 'set_day_length(1)', 'reset_game()', `free_ship('${SHIP}')`]) {
       expect(await failure(`SELECT ${call}`)).toMatchObject({ code: '42501' })
     }
     expect(await failure('UPDATE game_clock SET current_day = 99')).toMatchObject({ code: '42501' })
+    expect(await failure('UPDATE map_config SET x_min = 0')).toMatchObject({ code: '42501' })
     expect(await failure('SELECT * FROM game_day_steps')).toMatchObject({ code: '42501' })
     expect(await rows('SELECT current_day FROM game_clock')).toHaveLength(1)
   })

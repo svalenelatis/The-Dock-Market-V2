@@ -72,11 +72,12 @@ async function loadTrip(player, shipId, targetCityId) {
   const [scalar, shipRes, targetRes, homeRes] = await Promise.all([
     getSetting('ship_speed_scalar'),
     supabase.from('ships').select('id, speed, cargo_capacity, status').eq('id', shipId).eq('player_id', player.id).single(),
-    supabase.from('cities').select('id, name, location').eq('id', targetCityId).single(),
+    supabase.from('cities').select('id, name, location, active').eq('id', targetCityId).single(),
     supabase.from('cities').select('id, location').eq('id', player.home_port_id).single(),
   ])
   const ship = unwrap(shipRes, 'Ship')
   const target = unwrap(targetRes, 'City')
+  if (!target.active) throw new UserError(`${target.name} is no longer open for trade`)
   const home = unwrap(homeRes, 'Home port')
   return { ship, target, days: travelDays(home.location, target.location, ship.speed * scalar) }
 }

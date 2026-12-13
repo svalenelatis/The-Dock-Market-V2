@@ -1,0 +1,46 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAuth } from '../../contexts/AuthContext'
+import { apiCall } from '../../lib/api'
+
+/**
+ * A function that calls an admin route: api('/items', { method: 'POST', body }).
+ * It stays the same when the token refreshes, so open forms aren't reset.
+ */
+export function useAdminApi() {
+  const { session } = useAuth()
+  const token = useRef(null)
+  token.current = session?.access_token
+  return useCallback((path, options = {}) => apiCall(`/api/admin${path}`, { ...options, token: token.current }), [])
+}
+
+/**
+ * Load an admin route. Call reload() after every change, instead of patching the
+ * data with a response that may be incomplete.
+ * @param {string|null} path - null loads nothing
+ * @returns {{ data: any, error: string|null, reload: () => Promise<void> }}
+ */
+export function useAdminData(path) {
+  const api = useAdminApi()
+  const [state, setState] = useState({ path: null, data: null, error: null })
+  const latest = useRef(0)
+
+  const reload = useCallback(async () => {
+    if (!path) return
+    const request = ++latest.current
+    const isLatest = () => request === latest.current
+    try {
+      const data = await api(path)
+      if (isLatest()) setState({ path, data, error: null })
+    } catch (err) {
+      if (isLatest()) setState((s) => ({ path, data: s.path === path ? s.data : null, error: err.message }))
+    }
+  }, [api, path])
+
+  useEffect(() => {
+    reload()
+    return () => { latest.current++ }
+  }, [reload])
+
+  const { data, error } = state.path === path ? state : { data: null, error: null }
+  return { data, error, reload }
+}

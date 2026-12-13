@@ -33,6 +33,11 @@ function demandFor(item, effects) {
   return Math.max(demand, MIN_DEMAND_SETPOINT)
 }
 
+/** The price an item settles at. */
+function targetPrice(basePrice, demand) {
+  return basePrice * (PRICE_MULTIPLIER_BASE + demand * PRICE_MULTIPLIER_SCALE)
+}
+
 /**
  * One step of the price algorithm. Pure: no database and no randomness.
  * @param {object} p
@@ -44,8 +49,7 @@ function demandFor(item, effects) {
  * @returns {{ price: number, integral: number }}
  */
 function nextPrice({ price, integral, basePrice, demand, jitter }) {
-  const target = basePrice * (PRICE_MULTIPLIER_BASE + demand * PRICE_MULTIPLIER_SCALE)
-  const error = target - price
+  const error = targetPrice(basePrice, demand) - price
   const drift = integral * INTEGRAL_DECAY + error * INTEGRAL_CONTRIBUTION
   const moved = Math.max(price + error * DAILY_MOMENTUM + drift, MIN_PRICE)
   return { price: round(Math.max(moved * (1 + jitter), MIN_PRICE), 2), integral: round(drift, 3) }
@@ -56,7 +60,7 @@ function nextPrice({ price, integral, basePrice, demand, jitter }) {
  * @param {number} day
  */
 async function runMarketUpdate(day) {
-  const cities = unwrap(await supabase.from('cities').select('id, name, volatility'), 'Cities')
+  const cities = unwrap(await supabase.from('cities').select('id, name, volatility').eq('active', true), 'Cities')
   const itemsUpdated = await updatePrices(cities)
   const tagsRemoved = await removeExpiredTags(day)
   const tagsAdded = await startRandomEvents(cities, day)
@@ -82,7 +86,7 @@ async function updatePrices(cities) {
   for (const sheet of unwrap(sheetsRes, 'Prices')) {
     const city = citiesById.get(sheet.city_id)
     const item = itemsById.get(sheet.item_id)
-    if (!city || !item) continue // retired items keep their last price
+    if (!city || !item) continue // retired cities and items keep their last price
 
     const demand = demandFor(item, effectsByCity[city.id] || [])
     const jitter = city.volatility * JITTER_INTENSITY * (Math.random() * 2 - 1)
@@ -103,8 +107,15 @@ async function removeExpiredTags(day) {
     .eq('is_permanent', false)
     .eq('active', true)
     .lte('expires_on_day', day)
-    .select('id'), 'Expired tags')
+    .select('id, tag_id'), 'Expired tags')
+  await deleteOverrideTags(removed.map((a) => a.tag_id))
   return removed.length
+}
+
+/** A price override's tag is made for one city, so it goes when the override does. Other tags are kept. */
+async function deleteOverrideTags(tagIds) {
+  if (tagIds.length === 0) return
+  unwrap(await supabase.from('city_tags').delete().eq('is_admin_override', true).in('id', tagIds), 'Price overrides')
 }
 
 async function startRandomEvents(cities, day) {
@@ -167,15 +178,44 @@ async function assignTag({ cityId, tagId, days }) {
   return saved
 }
 
-/**
- * Give a city permanent tags, by name.
- * @param {string} cityId
- * @param {string[]} tagNames
- */
-async function assignPermanentTags(cityId, tagNames) {
-  if (tagNames.length === 0) return
-  const tags = unwrap(await supabase.from('city_tags').select('id, name').in('name', tagNames), 'City tags')
-  await saveAssignments(tags.map((t) => ({ city_id: cityId, tag_id: t.id, is_permanent: true, expires_on_day: null })))
+/** Take a tag, event or price override away from a city now. */
+async function removeAssignment(id) {
+  const [removed] = unwrap(await supabase.from('city_tag_assignments').delete().eq('id', id).select(), 'Assignment')
+  if (!removed) throw new UserError('Assignment not found', 404)
+  await deleteOverrideTags([removed.tag_id])
+  return removed
 }
 
-module.exports = { demandFor, nextPrice, runMarketUpdate, requireDuration, assignTag, assignPermanentTags }
+/**
+ * A city's prices, for the admin panel.
+ * @returns {Promise<Array<{ item_id: string, name: string, active: boolean, base_price: number, price: number, target: number }>>}
+ */
+async function getCityPrices(cityId) {
+  const [sheetsRes, assignmentsRes] = await Promise.all([
+    supabase.from('price_sheets').select('item_id, price, items!inner(name, base_price, tags, active)').eq('city_id', cityId),
+    supabase.from('city_tag_assignments').select('city_tags(effects, active)').eq('city_id', cityId).eq('active', true),
+  ])
+  const effects = unwrap(assignmentsRes, 'City tags')
+    .filter(({ city_tags: tag }) => tag?.active && tag.effects)
+    .map(({ city_tags: tag }) => tag.effects)
+  return unwrap(sheetsRes, 'Prices')
+    .map(({ item_id, price, items: item }) => ({
+      item_id,
+      name: item.name,
+      active: item.active,
+      base_price: item.base_price,
+      price: Number(price),
+      target: round(targetPrice(item.base_price, demandFor(item, effects)), 2),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Set a price now. It moves back toward its target from the next day. Call it through lib/jobLock.js. */
+async function setPrice(cityId, itemId, price) {
+  if (typeof price !== 'number' || !(price >= MIN_PRICE && price <= 1000000)) throw new UserError('Price must be a number from 0.01 to 1,000,000')
+  const sheet = unwrap(await supabase.from('price_sheets').select('id, price').eq('city_id', cityId).eq('item_id', itemId).single(), 'Price')
+  unwrap(await supabase.from('price_sheets').update({ price: round(price, 2), integral: 0 }).eq('id', sheet.id), 'Price')
+  return { previous: Number(sheet.price) }
+}
+
+module.exports = { demandFor, nextPrice, runMarketUpdate, requireDuration, assignTag, removeAssignment, getCityPrices, setPrice }

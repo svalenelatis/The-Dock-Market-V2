@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import supabase from '../lib/supabase'
 
 /**
- * Fetches all cities from Supabase using the anon key (public data).
+ * Fetches all open cities from Supabase using the anon key (public data).
  * No authentication required.
  *
  * @returns {{ data: object[]|null, loading: boolean, error: string|null, refetch: () => void }}
@@ -19,6 +19,7 @@ export function useCities() {
     const { data: cities, error: fetchError } = await supabase
       .from('cities')
       .select('*')
+      .eq('active', true)
       .order('name')
 
     if (fetchError) {

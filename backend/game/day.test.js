@@ -17,8 +17,8 @@ function useSeed({ minutes = 60, clock, ...overrides } = {}) {
     players: [{ id: 'p1', gold: 100, home_port_id: 'home', archived: false }],
     ships: [{ id: 's1', player_id: 'p1', speed: 1, status: 'TRAVELING' }],
     cities: [
-      { id: 'home', name: 'Home', volatility: 0.5, location: { x: 0, y: 0 } },
-      { id: 'port', name: 'Port', volatility: 0.5, location: { x: 2, y: 0 } },
+      { id: 'home', name: 'Home', active: true, volatility: 0.5, location: { x: 0, y: 0 } },
+      { id: 'port', name: 'Port', active: true, volatility: 0.5, location: { x: 2, y: 0 } },
     ],
     items: [{ id: 'grain', name: 'Grain', base_price: 10, tags: ['Food'], active: true }],
     price_sheets: ['home', 'port'].map((city_id) => ({

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { apiCall } from '../../lib/api'
+import { useAdminApi } from './useAdmin'
 import { formatDuration, secondsUntilNextDay } from '../../lib/gameClock'
 
 const POLL_MS = 15000
@@ -8,10 +8,9 @@ const STATUS_COLORS = { done: 'text-green-700', failed: 'text-red-700', interrup
 /**
  * Game clock controls: the current day and time left, pause and resume, running
  * the next day now, day length, and what happened on the current day.
- *
- * @param {{ token: string }} props
  */
-export default function ClockWidget({ token }) {
+export default function ClockWidget() {
+  const api = useAdminApi()
   const [clock, setClock] = useState(null)
   const [steps, setSteps] = useState([])
   const [minutes, setMinutes] = useState('') // '' means unchanged
@@ -21,13 +20,13 @@ export default function ClockWidget({ token }) {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiCall('/api/admin/clock', { token })
+      const data = await api('/clock')
       setClock(data.clock)
       setSteps(data.steps)
     } catch (err) {
       setError(err.message)
     }
-  }, [token])
+  }, [api])
 
   useEffect(() => {
     load()
@@ -43,7 +42,7 @@ export default function ClockWidget({ token }) {
     setBusy(true)
     setError(null)
     try {
-      const data = await apiCall(`/api/admin/clock/${path}`, { method, body, token })
+      const data = await api(`/clock/${path}`, { method, body })
       setClock(data.clock)
       if (data.steps) setSteps(data.steps)
       if (path === 'day-length') setMinutes('')

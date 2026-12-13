@@ -14,6 +14,11 @@ Work that isn't scheduled. Remove items when they are done.
 
 - Can a player go broke with no income? Check starting gold, and factories that are given inputs.
 
+## Admin panel
+
+- **A deleted player can't play again.** Their login still works, but nothing gives them a new player record.
+- **The audit log has no screen.** It can only be read in Supabase.
+
 ## Scale
 
 - **Reads stop at 1,000 rows**, the Supabase limit. Factories reach it at about 55 players who each hold every item. Some players would then silently miss production. Add paging before a larger launch.
@@ -25,7 +30,6 @@ Work that isn't scheduled. Remove items when they are done.
 - The frontend builds into one 570 KB file. Loading the admin panel separately would shrink it for players.
 - React Router prints warnings about version 7 during tests.
 - `ConfirmDialog` is a general component, but lives in `components/admin/`.
-- The admin role check is repeated in `AdminRoute` and `NavBar`.
 - Some database trigger functions set no `search_path`, which Supabase reports as a low-risk warning.
 - `supabase/config.toml` was written by an older CLI. If a command rejects a setting, compare it with a newly generated config.
 - The local Supabase config has email confirmation off, unlike the hosted project.

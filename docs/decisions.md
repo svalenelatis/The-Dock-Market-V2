@@ -50,18 +50,22 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **The clock is in the database, not in the server.** Restarts and extra servers can't lose or repeat a day.
 
+**Item names can't be changed.** To rename an item, retire it and create a new one.
+
+**Items, cities and tags are retired, not deleted.** Past trades and other data refer to them. A city that is a player's home port can't be retired.
+
+**Resetting the game keeps accounts** and sends everyone back through onboarding, so testers don't need to sign up again.
+
+**Gold and items are given and taken as amounts, and stop at zero.** Typing a new total could overwrite a trade that settled in the meantime.
+
+**Freeing a ship cancels its trip.** If the trade stayed active, it could still settle while the ship was docked.
+
+**Nobody can change their own admin role.** One mistake can't leave the game without a super admin.
+
+**The audit log keeps entries from removed admins.** It has no link to `admin_users`, because that link deleted an admin's history with them.
+
 **Placeholder columns and settings stay.** They are listed in [game-design.md](game-design.md#planned-not-working-yet).
 
 **`CLAUDE.md` is public.** It helps anyone who installs the game, and contains nothing private.
 
 **`seed.sql` is the source for starting data.** The original `dataObjects.json` is kept in [archive/](archive/) for reference. The two don't match exactly.
-
-## Agreed, not in the code yet
-
-Move each entry up when it is built.
-
-**Item names can't be changed.** To rename an item, retire it and create a new one.
-
-**Cities are retired, not deleted.** Past trades refer to them.
-
-**Resetting the game keeps accounts** and sends everyone back through onboarding, so testers don't need to sign up again.
