@@ -158,6 +158,12 @@ export function useFactories() {
     read(supabase.from('factories').select('*').eq('player_id', userId).order('created_at', { ascending: false })))
 }
 
+/** The player's Exchange: what is on offer in this stock, in slot order. Sold offers stay, with sold_on_day. */
+export function useExchangeOffers() {
+  return usePlayerQuery('exchange', (userId) =>
+    read(supabase.from('exchange_offers').select('*').eq('player_id', userId).order('slot')))
+}
+
 export const TRADES_SHOWN = 50
 
 /** The latest trades and trips home, newest first, with the names of the ship and city. */

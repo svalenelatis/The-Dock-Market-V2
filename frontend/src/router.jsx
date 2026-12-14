@@ -14,6 +14,7 @@ import Market from './pages/Market'
 import Inventories from './pages/Inventories'
 import Transactions from './pages/Transactions'
 import Factories from './pages/Factories'
+import Exchange from './pages/Exchange'
 
 // Players never load the admin panel, so it is a separate download
 const Admin = lazy(() => import('./pages/Admin'))
@@ -48,6 +49,7 @@ export const routes = [
           { path: '/inventories', element: forPlayers(<Inventories />) },
           { path: '/transactions', element: forPlayers(<Transactions />) },
           { path: '/factories', element: forPlayers(<Factories />) },
+          { path: '/exchange', element: forPlayers(<Exchange />) },
           { path: '/admin', element: <AdminRoute><Suspense fallback={<Spinner />}><Admin /></Suspense></AdminRoute> },
         ],
       },

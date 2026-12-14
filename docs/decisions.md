@@ -26,7 +26,7 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **Players can't read city sizes or tag effects.** Crew members who reveal them are planned. *Cost:* `select('*')` on `cities` and `city_tags` fails in the browser. Base prices and the code are public, so players can work out how scarce an item is, but not how many there are.
 
-**Only Blazefin Isles sells Zerikanium, at a base price of 270.** It should be expensive, with a factory for it as an endgame reward. Sold everywhere at 270, it was the best cargo on about 90% of simulated days. At 100 it was worth less than its components, which cost 170, so a factory lost money. The Guarded Mines trait keeps it at about 270 there, because distance alone wasn't enough. *Cost:* faster ships make the voyage shorter, so check it again when players can buy them.
+**Only Blazefin Isles sells Zerikanium, at a base price of 270.** It should be expensive, with a factory for it as an endgame reward. Sold everywhere at 270, it was the best cargo on about 90% of simulated days. At 100 it was worth less than its components, which cost 170, so a factory lost money. The Guarded Mines trait keeps it at about 270 there, because distance alone wasn't enough. *Cost:* faster ships make the voyage shorter. With the Exchange's ships, up to speed 3, it is still the best route on about 30% of simulated days, as before.
 
 **An item is sold in every city or in one.** `items.only_sold_in` is a single city, and not a list or a switch for each price, because one rare item is all the game needs. A new city doesn't start selling the item by accident.
 
@@ -40,7 +40,21 @@ Choices that look odd or are easy to undo by accident, with the reason for each.
 
 **Trips are home → city → home.** Trips with more stops are a future feature. `ships.current_city_id` is kept for them.
 
-**Only admins create ships and factories.** Player purchases are the next feature, and will reuse the admin code.
+**Players grow through the Exchange, a shop of their own.** Ships and buildings are offered at random and restocked for everyone at once, so it works with any number of players and nobody competes for stock. A shared auction and building from recipes were considered; they may come later as other ways to grow. *Cost:* luck decides what is offered. The guaranteed ship and building and the reroll soften it.
+
+**An offer's price is fixed when it is put out.** The price a player sees is the price they pay, even if they buy something else first. *Cost:* a player can buy two ships from one stock at the same price. The next stock or a reroll prices in the first.
+
+**The backend rolls offers, and database functions save them.** Rolling needs the `exchange` setting, which the backend validates; saving, buying and rerolling each need to be one transaction. The functions lock the player first, then their offers, so they can't deadlock. Reroll gets offers for every slot and keeps only those for slots still unsold, so a purchase at the same moment can't be overwritten.
+
+**Restocking is a day step that fills in what is missing.** It runs every day, not only on restock days, and only stocks players who have no offers for the current stock. Running it twice changes nothing, and a player an interrupted run missed gets stocked the next day. Onboarding stocks a new player straight away; if that fails, they are onboarded anyway.
+
+**Shops pay a fixed amount of gold.** They never move a market, so they don't need the market step or `saveStock`. Their rates are set at about the goods' base price, so shipping is usually better and a shop is a floor and a convenience. *Cost:* goods a player makes always fetch that much, however low the market falls. Price growth limits how many shops a player buys.
+
+**Shops run after a player's other factories.** Otherwise a shop could sell the goods a converter was about to use.
+
+**Wood stands in for Coal in item components.** Coal isn't an item. Wood lights fires just as well.
+
+**The Exchange was tuned for a 540-day season.** That is 3 months at 4-hour days, with a reset at the end. Prices grow 25% per ship or building owned instead of a cap. At a large enough `normal_stock`, players end a season with about 11 ships and 10 buildings.
 
 **The number of actions in a trade is limited by a setting.** It defaults to 10, and admins can change it.
 

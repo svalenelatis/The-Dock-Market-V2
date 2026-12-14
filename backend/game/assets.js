@@ -1,6 +1,10 @@
 const supabase = require('../lib/supabase')
 const { UserError, unwrap } = require('../lib/errors')
 const { getSetting } = require('./settings')
+const { stockExchangeFor } = require('./exchange')
+const { createChildLogger } = require('../lib/logger')
+
+const log = createChildLogger('assets')
 
 /**
  * Giving and taking gold, items, ships and factories. Anything that changes
@@ -169,7 +173,8 @@ async function createPlayer(userId) {
 }
 
 /**
- * Give a new player their starting gold, ship and factory. Works once per player.
+ * Give a new player their starting gold, ship and factory, and stock their
+ * Exchange. Works once per player.
  * @returns {Promise<{ gold: number, ship: object, factory: object }>} What they were given
  */
 async function startPlayer(playerId, shipName) {
@@ -180,6 +185,12 @@ async function startPlayer(playerId, shipName) {
     p_ship: { name: shipName, ...start.first_ship },
     p_factory: pickStartingFactory(start.first_factory),
   }), 'Player')
+  try {
+    await stockExchangeFor(playerId)
+  } catch (err) {
+    // They are onboarded either way. The next day's exchange step stocks it.
+    log.error({ operation: 'stockExchange', playerId, err }, `Could not stock a new player's Exchange: ${err.message}`)
+  }
   return { gold: start.starting_gold, ...given }
 }
 

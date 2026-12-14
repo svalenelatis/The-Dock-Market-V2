@@ -78,6 +78,10 @@ app.use('/api/inventory', inventoryRouter)
 const onboardingRouter = require('./routes/onboarding')
 app.use('/api/onboarding', onboardingRouter)
 
+// The Exchange: buying ships and buildings
+const exchangeRouter = require('./routes/exchange')
+app.use('/api/exchange', exchangeRouter)
+
 // Admin routes
 const adminRouter = express.Router()
 const adminItemsRouter = require('./routes/admin/items')

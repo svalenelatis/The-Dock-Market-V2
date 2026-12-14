@@ -82,6 +82,14 @@ describe('player routes', () => {
     fake.onRpc('complete_onboarding', ({ p_ship, p_factory }) => ({ data: { ship: p_ship, factory: p_factory }, error: null }))
     const res = await call('p1', 'POST', '/onboarding/complete', { ship_name: ' Tern ' })
     expect(res.body).toMatchObject({ gold: 100, ship: { name: 'Tern', cargo_capacity: 15 }, factory: { output_production: { item: 'Grain', quantity: 2 } } })
+    // and their Exchange is stocked, for the stock put out on day 1
+    expect(fake.tables().exchange_offers.filter((o) => o.player_id === 'p1' && o.stocked_day === 1)).toHaveLength(4)
+  })
+
+  it('onboard a player even if their Exchange cannot be stocked yet', async () => {
+    fake.onRpc('complete_onboarding', ({ p_ship, p_factory }) => ({ data: { ship: p_ship, factory: p_factory }, error: null }))
+    fake.failRpc('stock_exchange')
+    expect((await call('p1', 'POST', '/onboarding/complete', { ship_name: 'Tern' })).status).toBe(200)
   })
 
   it('make a player for a signed-in account that has none', async () => {
@@ -299,11 +307,11 @@ describe('admin routes', () => {
 
   it('run the next day once, however often it is asked', async () => {
     const [first, second] = await Promise.all([1, 2].map(() => call('admin', 'POST', '/admin/clock/run-day', { day: 4 })))
-    expect(first).toMatchObject({ status: 200, body: { clock: { current_day: 5 }, steps: [{ step: 'market', status: 'done' }, { step: 'trades' }, { step: 'factories' }] } })
+    expect(first).toMatchObject({ status: 200, body: { clock: { current_day: 5 }, steps: [{ step: 'market', status: 'done' }, { step: 'trades' }, { step: 'factories' }, { step: 'exchange' }] } })
     expect(second.status).toBe(400)
     expect((await call('admin', 'POST', '/admin/clock/run-day', {})).status).toBe(400)
     expect(audits()).toMatchObject([{ entity_type: 'game_day', entity_id: '5' }])
-    expect((await call('admin', 'GET', '/admin/clock')).body).toMatchObject({ clock: { current_day: 5 }, steps: [{}, {}, {}] })
+    expect((await call('admin', 'GET', '/admin/clock')).body).toMatchObject({ clock: { current_day: 5 }, steps: [{}, {}, {}, {}] })
   })
 
   it('only accept a sensible day length', async () => {
@@ -329,5 +337,51 @@ describe('audit log', () => {
     expect(next.body).toEqual({ more: false, entries: [expect.objectContaining({ id: 'e1' }), expect.objectContaining({ id: 'e0', admin_email: null })] })
 
     expect((await call('admin', 'GET', '/admin/audit-log?before=soon')).status).toBe(400)
+  })
+})
+
+describe('exchange routes', () => {
+  const bought = { kind: 'ship', price: 600, gold: 0, asset: { id: 's9' } }
+
+  it('buy an offer from the current stock, with a ship name if it is a ship', async () => {
+    fake.onRpc('buy_exchange_offer', () => ({ data: bought, error: null }))
+    expect(await call('p1', 'POST', '/exchange/offers/o1/buy', { ship_name: ' Swift ' })).toEqual({ status: 200, body: bought })
+    // day 4 is in the stock put out on day 1
+    expect(fake.rpcCalls[0].args).toEqual({ p_player_id: 'p1', p_offer_id: 'o1', p_stocked_day: 1, p_day: 4, p_ship_name: 'Swift' })
+    await call('p1', 'POST', '/exchange/offers/o2/buy', {})
+    expect(fake.rpcCalls[1].args.p_ship_name).toBeNull()
+  })
+
+  it('refuse a long ship name, archived players, and pass on what the database refuses', async () => {
+    expect((await call('p1', 'POST', '/exchange/offers/o1/buy', { ship_name: 'x'.repeat(51) })).status).toBe(400)
+    expect((await call('gone', 'POST', '/exchange/offers/o1/buy', {})).status).toBe(403)
+    expect((await call('gone', 'POST', '/exchange/reroll', {})).status).toBe(403)
+    expect(fake.rpcCalls).toEqual([])
+    fake.onRpc('buy_exchange_offer', () => ({ data: null, error: { code: 'GM400', message: 'Not enough gold: it costs 600' } }))
+    expect(await call('p1', 'POST', '/exchange/offers/o1/buy', { ship_name: 'Swift' })).toMatchObject({ status: 400, body: { error: 'Not enough gold: it costs 600' } })
+  })
+
+  it('reroll with new offers for every slot, priced for what the player owns', async () => {
+    fake.onRpc('reroll_exchange', () => ({ data: [], error: null }))
+    expect(await call('p1', 'POST', '/exchange/reroll', {})).toEqual({ status: 200, body: { offers: [] } })
+    const { args } = fake.rpcCalls[0]
+    expect(args).toMatchObject({ p_player_id: 'p1', p_stocked_day: 1, p_cost: 75 })
+    expect(args.p_offers.map((o) => o.slot)).toEqual([0, 1, 2, 3])
+    expect(args.p_offers[0]).toMatchObject({ kind: 'ship' })
+  })
+
+  it('let admins change what the Exchange sells, but only to real items', async () => {
+    const { EXCHANGE_DEFAULT } = require('../game/exchangeDefaults')
+    const granary = { name: 'Granary', price: 300, weight: 1, input_requirements: [{ item: 'Grain', quantity: 4 }], output_production: { item: 'Gold', quantity: 35 } }
+    const value = { ...EXCHANGE_DEFAULT, refresh_days: 3, factories: [granary] }
+
+    expect(await call('admin', 'PUT', '/admin/settings/exchange', { value: { ...value, offers: 1 } })).toMatchObject({ status: 400, body: { error: 'offers must be a whole number from 2 to 8' } })
+    const unknown = { ...value, factories: [{ ...granary, input_requirements: [{ item: 'Coal', quantity: 1 }] }] }
+    expect(await call('admin', 'PUT', '/admin/settings/exchange', { value: unknown })).toMatchObject({ status: 400, body: { error: 'No such item: Coal' } })
+    expect(audits()).toEqual([])
+
+    expect(await call('admin', 'PUT', '/admin/settings/exchange', { value })).toMatchObject({ status: 200, body: { value } })
+    expect(audits()).toMatchObject([{ entity_id: 'exchange', details: { new_value: { refresh_days: 3 } } }])
+    expect((await call('admin', 'GET', '/admin/settings')).body.exchange.refresh_days).toBe(3)
   })
 })

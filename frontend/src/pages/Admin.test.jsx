@@ -384,6 +384,28 @@ describe('Settings', () => {
   })
 })
 
+describe('The Exchange', () => {
+  const granary = { name: 'Granary', price: 250, weight: 1, input_requirements: [{ item: 'Grain', quantity: 4 }], output_production: { item: 'Gold', quantity: 40 } }
+
+  it('saves what the Exchange sells, and says what is wrong with it', async () => {
+    await open('Settings')
+    await screen.findByLabelText('Restock every (game days)')
+    fill('Restock every (game days)', '3')
+    fill('Buildings', JSON.stringify([granary]))
+    await click('Save the Exchange')
+    await saved(() => expect(table('configurations').find((c) => c.key === 'exchange')?.value).toMatchObject({
+      refresh_days: 3, offers: 4, factories: [granary], ships: [{ name: 'Sloop' }, { name: 'Cutter' }, { name: 'Merchantman' }, { name: 'Clipper' }],
+    }))
+
+    fill('Ships', '[{')
+    await click('Save the Exchange')
+    await screen.findByText(/That isn't valid JSON/)
+    fill('Ships', '[]')
+    await click('Save the Exchange')
+    await screen.findByText('ships must be a list of 1 to 100 templates')
+  })
+})
+
 describe('Admins', () => {
   it('adds, promotes and removes admins', async () => {
     await open('Admins')

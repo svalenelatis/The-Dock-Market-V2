@@ -8,7 +8,8 @@ const OPTIONS = {
   players: [SCENARIO.players, 'Simulated players'],
   ships: [SCENARIO.ships, 'Ships each'],
   cargo: [SCENARIO.cargo, 'Cargo space of each ship'],
-  days: [SCENARIO.days, 'Game days. 180 is 30 real days at 4 hours each'],
+  days: [SCENARIO.days, 'Game days. 180 is 30 real days at 4 hours each, and 540 a season of 3 months'],
+  exchange: [1, 'Players buy from the Exchange: 1, or 0 never'],
   events: [0.2, 'Chance of an event in each city, each day'],
   stock: [NORMAL_STOCK, 'Normal stock in a city of size 1'],
   recovery: [RULES.recovery, 'Share of normal stock made and used each day'],
@@ -30,7 +31,7 @@ async function main() {
   if (!Number.isInteger(o.days) || o.days < 42) throw new Error('--days must be a whole number, 42 or more')
 
   const r = runSimulation(await loadWorld(), {
-    players: o.players, ships: o.ships, cargo: o.cargo, days: o.days, seed: o.seed,
+    players: o.players, ships: o.ships, cargo: o.cargo, days: o.days, seed: o.seed, exchange: o.exchange > 0,
     eventChance: o.events, normalStock: o.stock, rules: { recovery: o.recovery, pricePower: o.power },
   })
 
@@ -53,7 +54,28 @@ async function main() {
     line('After a real week', Math.round(r.worthAfterWeek))
     line('At the end', Math.round(r.worthAtEnd))
     line('Earned per game day, second half', r.incomeAtEnd.toFixed(1))
+    line('Poorest and richest 10% at the end', r.worthSpread.map(Math.round).join(' and '))
   }
+  if (r.exchange) printExchange(r.exchange, line)
+}
+
+/** What players bought, and what each template is worth. */
+function printExchange(x, line) {
+  console.log('\nThe Exchange, middle player at the end')
+  line('Ships, and the most anyone has', `${x.ships}, ${x.mostShips}`)
+  line('Buildings', x.buildings)
+  line('Gold spent there', Math.round(x.spent))
+  line('First purchase on day', x.firstBuy)
+  line('Rerolls per player', x.rerolls.toFixed(1))
+  line('Ships earn, per cargo space a day', x.earnedPerCargo.toFixed(2))
+  console.log('\nTemplates at the season\'s average prices')
+  console.log(`  ${'Name'.padEnd(18)}${'Price'.padStart(7)}${'A day'.padStart(8)}${'Pays back'.padStart(11)}${'Bought each'.padStart(13)}`)
+  for (const t of x.templates) {
+    const payback = Number.isFinite(t.payback) ? `${Math.round(t.payback)} days` : 'never'
+    const name = t.shop ? `${t.name} *` : t.name
+    console.log(`  ${name.padEnd(18)}${String(t.price).padStart(7)}${t.perDay.toFixed(1).padStart(8)}${payback.padStart(11)}${t.bought.toFixed(2).padStart(13)}`)
+  }
+  console.log('  * A shop. Its day is gold less the goods it takes, which would otherwise need shipping.')
 }
 
 main().catch((err) => {

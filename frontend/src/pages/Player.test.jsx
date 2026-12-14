@@ -389,6 +389,82 @@ describe('playing', () => {
   })
 })
 
+describe('the Exchange', () => {
+  const offer = (slot, kind, name, price, spec) =>
+    ({ id: `o${slot}`, player_id: 'p1', stocked_day: 1, slot, kind, name, price, spec, rerolled: false, sold_on_day: null })
+
+  beforeEach(() => {
+    table('players')[0].gold = 200
+    table('configurations').push({ key: 'exchange', value: {
+      refresh_days: 6, offers: 3, reroll_cost: 20, price_growth: 0,
+      ships: [{ name: 'Cutter', price: 10, weight: 1, speed: 2, cargo_capacity: 9 }],
+      factories: [{ name: 'Granary', price: 5, weight: 1, input_requirements: [{ item: 'Grain', quantity: 4 }], output_production: { item: 'Gold', quantity: 40 } }],
+    } })
+    fake.tables().exchange_offers = [
+      offer(0, 'ship', 'Sloop', 60, { speed: 1, cargo_capacity: 20 }),
+      offer(1, 'factory', 'Mill', 30, { input_requirements: [{ item: 'Grain', quantity: 4 }], output_production: { item: 'Flour', quantity: 5 } }),
+      offer(2, 'ship', 'Galleon', 500, { speed: 1, cargo_capacity: 60 }),
+    ]
+    // Simple versions of the database functions. The real ones are tested in backend/test-utils/database.test.js.
+    fake.onRpc('buy_exchange_offer', ({ p_player_id, p_offer_id, p_day, p_ship_name }) => {
+      const bought = table('exchange_offers').find((o) => o.id === p_offer_id)
+      const player = table('players')[0]
+      player.gold -= bought.price
+      bought.sold_on_day = p_day
+      const asset = bought.kind === 'ship'
+        ? { id: `ship-${bought.id}`, player_id: p_player_id, name: p_ship_name, status: 'READY', ...bought.spec }
+        : { id: `factory-${bought.id}`, player_id: p_player_id, factory_type: bought.name, active: true, ...bought.spec }
+      table(bought.kind === 'ship' ? 'ships' : 'factories').push(asset)
+      return { data: { kind: bought.kind, price: bought.price, gold: player.gold, asset }, error: null }
+    })
+    fake.onRpc('reroll_exchange', ({ p_cost, p_offers }) => {
+      table('players')[0].gold -= p_cost
+      fake.tables().exchange_offers = table('exchange_offers').map((o) => (o.sold_on_day != null ? o
+        : { ...o, ...p_offers.find((n) => n.slot === o.slot), id: `new-${o.slot}`, rerolled: true }))
+      return { data: table('exchange_offers'), error: null }
+    })
+  })
+
+  it('sells buildings and named ships, shows them sold, and rerolls the rest once', async () => {
+    await open('/exchange')
+    await screen.findByText(/New stock arrives on day 7/)
+    const galleon = await region('Galleon')
+    expect(galleon.getByRole('button', { name: 'Buy for 500 gold' }).disabled).toBe(true)
+    galleon.getByText('You need more gold.')
+
+    await click('Buy for 30 gold', await region('Mill'))
+    await click('Buy')
+    await (await region('Mill')).findByText('Sold')
+    await screen.findByText('170 Gold')
+    expect(table('factories')).toMatchObject([{ factory_type: 'Mill', output_production: { item: 'Flour', quantity: 5 } }])
+
+    const sloop = await region('Sloop')
+    fireEvent.change(sloop.getByLabelText('Name your ship'), { target: { value: ' Swift ' } })
+    await click('Buy for 60 gold', sloop)
+    await (await region('Sloop')).findByText('Sold')
+    await screen.findByText('110 Gold')
+    expect(table('ships').map((s) => s.name)).toEqual(['Gull', 'Swift'])
+
+    await click('Reroll for 20 gold')
+    await click('Reroll')
+    await screen.findByText('You have rerolled this stock.')
+    await screen.findByText('90 Gold')
+    expect(screen.queryByRole('region', { name: 'Galleon' })).toBeNull()
+    expect((await button('Reroll for 20 gold')).disabled).toBe(true)
+    // What was bought stays
+    await region('Sloop')
+    await region('Mill')
+  })
+
+  it('shows why a purchase failed', async () => {
+    fake.onRpc('buy_exchange_offer', () => ({ data: null, error: { code: 'GM400', message: 'That offer has expired: the Exchange has restocked' } }))
+    await open('/exchange')
+    await click('Buy for 30 gold', await region('Mill'))
+    await click('Buy')
+    expect((await screen.findByRole('alert')).textContent).toBe('That offer has expired: the Exchange has restocked')
+  })
+})
+
 describe('moving cargo', () => {
   const data = () => ({ dataTransfer: { setData: () => {} } })
   async function drag(item, from, to) {

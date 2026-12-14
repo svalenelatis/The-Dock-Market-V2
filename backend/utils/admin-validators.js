@@ -387,6 +387,8 @@ function validateConfiguration(key, value) {
         }
       }
     }
+  } else if (key === 'exchange') {
+    errors.push(...validateExchange(value))
   } else {
     if (value === null || value === undefined) {
       errors.push('Value must not be null or undefined')
@@ -394,6 +396,46 @@ function validateConfiguration(key, value) {
   }
 
   return { isValid: errors.length === 0, errors }
+}
+
+/**
+ * The exchange setting: what the Exchange sells (see game/exchangeDefaults.js).
+ * Whether the items exist is checked when it is saved.
+ * @returns {string[]} The problems found
+ */
+function validateExchange(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return ['exchange must be an object']
+  const errors = []
+  const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
+  const number = (n, min, max) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max
+
+  if (!whole(value.refresh_days, 1, 365)) errors.push('refresh_days must be a whole number from 1 to 365')
+  if (!whole(value.offers, 2, 8)) errors.push('offers must be a whole number from 2 to 8')
+  if (!number(value.reroll_cost, 0, 1000000)) errors.push('reroll_cost must be a number from 0 to 1,000,000')
+  if (!number(value.price_growth, 0, 10)) errors.push('price_growth must be a number from 0 to 10')
+
+  /** Checks shared by ship and building templates. */
+  const checkTemplate = (t, label) => {
+    if (typeof t.name !== 'string' || t.name.trim().length < 1 || t.name.length > 50) errors.push(`${label}: name must be 1 to 50 characters`)
+    if (!whole(t.price, 0, 1000000)) errors.push(`${label}: price must be a whole number from 0 to 1,000,000`)
+    if (!number(t.weight, 0.01, 1000)) errors.push(`${label}: weight must be a number from 0.01 to 1000`)
+  }
+  for (const list of ['ships', 'factories']) {
+    if (!Array.isArray(value[list]) || value[list].length < 1 || value[list].length > 100) {
+      errors.push(`${list} must be a list of 1 to 100 templates`)
+      continue
+    }
+    value[list].forEach((t, i) => {
+      const label = `${list}[${i}]`
+      if (!t || typeof t !== 'object') return errors.push(`${label} must be an object`)
+      checkTemplate(t, label)
+      const specErrors = list === 'ships'
+        ? validateShip({ name: 'x', speed: t.speed, cargo_capacity: t.cargo_capacity }).errors
+        : validateFactory({ type: 'x', input_requirements: t.input_requirements, output_production: t.output_production }).errors
+      errors.push(...specErrors.map((e) => `${label}: ${e}`))
+    })
+  }
+  return errors
 }
 
 module.exports = {
@@ -407,4 +449,5 @@ module.exports = {
   validateShip,
   validateFactory,
   validateConfiguration,
+  validateExchange,
 }

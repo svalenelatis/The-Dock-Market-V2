@@ -63,6 +63,22 @@ export default function Settings() {
             save('starting_player_state', { starting_gold: gold, first_ship: { speed, cargo_capacity }, first_factory: factory })}
         />
       </Panel>
+
+      <Panel title="The Exchange" help="Each player's own shop of ships and buildings. Changes apply from the next restock, or a reroll.">
+        <AdminForm
+          fields={[
+            { name: 'refresh_days', label: 'Restock every (game days)', type: 'number', step: 1, min: 1, max: 365, help: 'Every shop restocks on day 1 and every this many days after.' },
+            { name: 'offers', label: 'Offers in each shop', type: 'number', step: 1, min: 2, max: 8, help: 'The first is always a ship and the second a building.' },
+            { name: 'reroll_cost', label: 'Gold to reroll', type: 'number', min: 0, max: 1000000, help: 'Replaces the unsold offers, once per restock.' },
+            { name: 'price_growth', label: 'Price growth', type: 'number', min: 0, max: 10, help: 'Each ship (or building) a player owns beyond their first makes the next dearer by this share. 0.25 is 25%.' },
+            { name: 'ships', label: 'Ships', type: 'json', help: '[{ name, price, weight, speed, cargo_capacity }]. Weight is how often one is picked, against the others.' },
+            { name: 'factories', label: 'Buildings', type: 'json', help: '[{ name, price, weight, input_requirements: [{ item, quantity }], output_production: { item, quantity } }]. An output of Gold makes a shop.' },
+          ]}
+          initial={settings.data.exchange}
+          submitLabel="Save the Exchange"
+          onSubmit={(value) => save('exchange', value)}
+        />
+      </Panel>
     </>
   )
 }

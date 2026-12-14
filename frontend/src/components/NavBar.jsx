@@ -8,7 +8,7 @@ import GameClock from './GameClock'
  *
  * Layout:
  *   LEFT  — Public links (always visible): Market, and the game clock
- *   RIGHT — Authenticated links (only when signed in): Dashboard, Inventories, Transactions, Factories, Sign Out
+ *   RIGHT — Authenticated links (only when signed in): Dashboard, Inventories, Transactions, Factories, Exchange, Sign Out
  *           Admin link visible only to users with admin/super_admin role
  *
  * See docs/architecture.md (Frontend pages) before adding a page or link.
@@ -70,6 +70,12 @@ export default function NavBar() {
                 className={`${linkBase} ${isActive('/factories') ? activeClass : inactiveClass}`}
               >
                 Factories
+              </Link>
+              <Link
+                to="/exchange"
+                className={`${linkBase} ${isActive('/exchange') ? activeClass : inactiveClass}`}
+              >
+                Exchange
               </Link>
               {isAdmin && (
                 <Link

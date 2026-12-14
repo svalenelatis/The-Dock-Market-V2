@@ -4,14 +4,14 @@
  *
  *   from(t).select(...).eq/neq/lte/in/ilike(...)[.order()][.single()|.maybeSingle()]
  *   from(t).update(obj) / insert(rows) / upsert(rows, { onConflict }) / delete()
- *   rpc('adjust_player_gold' | 'adjust_player_item' | 'adjust_ship_item' | 'start_next_day', args)
+ *   rpc('adjust_player_gold' | 'adjust_player_item' | 'adjust_ship_item' | 'start_next_day' | 'stock_exchange', args)
  *
  * Column lists in select() are ignored (full rows are returned). Store any
  * embedded relations directly on the row (e.g. price_sheets rows carry
  * `items: { name }`).
  *
  * The larger database functions (transfer_item, dispatch_ship, free_ship,
- * complete_onboarding, reset_game) are tested against real Postgres in
+ * complete_onboarding, reset_game, and the exchange functions) are tested against real Postgres in
  * test-utils/database.test.js. Here, stub their answers with onRpc().
  */
 function createFakeSupabase(seed = {}) {
@@ -168,8 +168,18 @@ function createFakeSupabase(seed = {}) {
         clock.current_day++
         if (clock.next_day_at) clock.next_day_at = new Date(Date.now() + clock.day_length_minutes * 60000).toISOString()
         tables.game_day_steps ||= []
-        for (const step of ['market', 'trades', 'factories']) tables.game_day_steps.push({ day: clock.current_day, step, status: 'waiting' })
+        for (const step of ['market', 'trades', 'factories', 'exchange']) tables.game_day_steps.push({ day: clock.current_day, step, status: 'waiting' })
         return { data: clock.current_day, error: null }
+      }
+      case 'stock_exchange': { // same rules as migration 028
+        const offers = tables.exchange_offers || (tables.exchange_offers = [])
+        const mine = (o) => o.player_id === args.p_player_id
+        if (offers.some((o) => mine(o) && o.stocked_day === args.p_stocked_day)) return { data: false, error: null }
+        tables.exchange_offers = offers.filter((o) => !mine(o))
+        for (const o of args.p_offers) {
+          tables.exchange_offers.push({ id: `gen-${++idSeq}`, player_id: args.p_player_id, stocked_day: args.p_stocked_day, rerolled: false, sold_on_day: null, ...copy(o) })
+        }
+        return { data: true, error: null }
       }
       default:
         return { data: null, error: { message: `Unknown rpc ${fn}` } }

@@ -63,7 +63,7 @@ describe('runDueDay', () => {
     await runDueDay()
     await runDueDay()
     expect(today()).toBe(2)
-    expect(steps()).toEqual({ '2 market': 'done', '2 trades': 'done', '2 factories': 'done' })
+    expect(steps()).toEqual({ '2 market': 'done', '2 trades': 'done', '2 factories': 'done', '2 exchange': 'done' })
     expect(made()).toBe(2)
   })
 
@@ -72,7 +72,7 @@ describe('runDueDay', () => {
     later(6000)
     await runDueDay()
     expect(today()).toBe(1)
-    expect(await runNextDayNow(1)).toMatchObject({ day: 2, steps: [{ status: 'done' }, { status: 'done' }, { status: 'done' }] })
+    expect(await runNextDayNow(1)).toMatchObject({ day: 2, steps: [{ status: 'done' }, { status: 'done' }, { status: 'done' }, { status: 'done' }] })
   })
 
   it('runs one day after a long downtime', async () => {
@@ -118,7 +118,7 @@ describe('runDueDay', () => {
     later(60)
     await runDueDay()
     await runDueDay()
-    expect(steps()).toEqual({ '2 market': 'failed', '2 trades': 'done', '2 factories': 'done' })
+    expect(steps()).toEqual({ '2 market': 'failed', '2 trades': 'done', '2 factories': 'done', '2 exchange': 'done' })
     expect(made()).toBe(2)
   })
 

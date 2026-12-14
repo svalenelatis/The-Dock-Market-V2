@@ -151,7 +151,7 @@ describe('the game clock', () => {
     expect(await next()).toBe(2)
     expect(await next()).toBeNull()
     expect(await rows('SELECT day, step, status FROM game_day_steps ORDER BY step')).toEqual(
-      ['factories', 'market', 'trades'].map((step) => ({ day: 2, step, status: 'waiting' })))
+      ['exchange', 'factories', 'market', 'trades'].map((step) => ({ day: 2, step, status: 'waiting' })))
   })
 
   it('keeps to its schedule when on time, and restarts after downtime', async () => {
@@ -235,6 +235,92 @@ describe('free_ship', () => {
   })
 })
 
+describe('the Exchange', () => {
+  const sloop = { slot: 0, kind: 'ship', name: 'Sloop', spec: { speed: 2, cargo_capacity: 20 }, price: 30 }
+  const mill = {
+    slot: 1, kind: 'factory', name: 'Mill', price: 20,
+    spec: { input_requirements: [{ item: 'Grain', quantity: 2 }], output_production: { item: 'Wood', quantity: 1 } },
+  }
+  const galleon = { ...sloop, slot: 2, name: 'Galleon', price: 500 }
+  const BUY = 'SELECT buy_exchange_offer($1, $2, $3, $4, $5) AS bought'
+  const REROLL = 'SELECT slot, name, rerolled FROM reroll_exchange($1, $2, $3, $4)'
+
+  const stock = async (day, offers = [sloop, mill, galleon], player = P1) =>
+    (await rows('SELECT stock_exchange($1, $2, $3) AS ok', [player, day, JSON.stringify(offers)]))[0].ok
+  const offer = async (slot) => (await rows(`SELECT * FROM exchange_offers WHERE player_id = '${P1}' AND slot = $1`, [slot]))[0]
+  const buy = async (slot, name = null) => (await rows(BUY, [P1, (await offer(slot)).id, 1, 3, name]))[0].bought
+  const gold = async () => Number((await rows(`SELECT gold FROM players WHERE id = '${P1}'`))[0].gold)
+  const owned = async (table) => Number((await rows(`SELECT count(*) AS n FROM ${table} WHERE player_id = '${P1}'`))[0].n)
+
+  it('stocks a player once per restock, and replaces the old stock', async () => {
+    expect(await stock(1)).toBe(true)
+    expect(await stock(1, [galleon])).toBe(false)
+    expect((await rows('SELECT slot, name, price FROM exchange_offers ORDER BY slot')).map((o) => [o.slot, o.name, Number(o.price)]))
+      .toEqual([[0, 'Sloop', 30], [1, 'Mill', 20], [2, 'Galleon', 500]])
+    expect(await stock(7, [mill])).toBe(true)
+    expect(await rows('SELECT slot, stocked_day FROM exchange_offers')).toEqual([{ slot: 1, stocked_day: 7 }])
+  })
+
+  it('sells each offer once, for gold: a ship docked at home, or a building', async () => {
+    await stock(1)
+    expect(await buy(0, '  Swift ')).toMatchObject({
+      kind: 'ship', price: 30, gold: 20,
+      asset: { player_id: P1, name: 'Swift', speed: 2, cargo_capacity: 20, status: 'READY', current_city_id: HOME },
+    })
+    expect((await offer(0)).sold_on_day).toBe(3)
+    expect(await failure(BUY, [P1, (await offer(0)).id, 1, 3, 'Again'])).toMatchObject({ code: 'GM400', message: 'You have already bought this' })
+
+    expect(await buy(1)).toMatchObject({
+      kind: 'factory', gold: 0,
+      asset: { factory_type: 'Mill', input_requirements: mill.spec.input_requirements, output_production: mill.spec.output_production, active: true },
+    })
+    expect([await gold(), await owned('ships'), await owned('factories')]).toEqual([0, 3, 1])
+  })
+
+  it('refuses what a player cannot afford, an unnamed ship, an old stock and other players\' offers, and changes nothing', async () => {
+    await stock(1)
+    await stock(1, [sloop], P2)
+    const others = (await rows(`SELECT id FROM exchange_offers WHERE player_id = '${P2}'`))[0].id
+    for (const [args, error] of [
+      [[P1, (await offer(2)).id, 1, 3, 'Big'], { code: 'GM400', message: 'Not enough gold: it costs 500' }],
+      [[P1, (await offer(0)).id, 1, 3, ' '], { code: 'GM400', message: 'Name your new ship' }],
+      [[P1, (await offer(0)).id, 7, 9, 'Late'], { code: 'GM400', message: 'That offer has expired: the Exchange has restocked' }],
+      [[P1, others, 1, 3, 'Theft'], { code: 'GM404', message: 'Offer not found' }],
+    ]) {
+      expect(await failure(BUY, args)).toMatchObject(error)
+    }
+    expect([await gold(), await owned('ships'), Number((await rows('SELECT count(*) AS n FROM exchange_offers WHERE sold_on_day IS NOT NULL'))[0].n)]).toEqual([50, 2, 0])
+  })
+
+  it('rerolls the unsold offers once per restock, for gold', async () => {
+    await stock(1)
+    await buy(0, 'Swift')
+    const fresh = JSON.stringify([0, 1, 2].map((slot) => ({ ...mill, slot, name: `New ${slot}` })))
+    expect(await rows(REROLL, [P1, 1, 5, fresh])).toEqual([
+      { slot: 0, name: 'Sloop', rerolled: false }, { slot: 1, name: 'New 1', rerolled: true }, { slot: 2, name: 'New 2', rerolled: true },
+    ])
+    expect(await gold()).toBe(15)
+    expect(await failure(REROLL, [P1, 1, 5, fresh])).toMatchObject({ code: 'GM400', message: 'You have already rerolled this stock' })
+    expect(await gold()).toBe(15)
+  })
+
+  it('refuses a reroll with no stock, nothing left to replace, or not enough gold', async () => {
+    expect(await failure(REROLL, [P1, 1, 5, '[]'])).toMatchObject({ code: 'GM400', message: 'Your Exchange has no stock yet' })
+    await stock(1, [sloop])
+    expect(await failure(REROLL, [P1, 1, 50.5, '[]'])).toMatchObject({ code: 'GM400', message: 'Not enough gold: a reroll costs 50.5' })
+    await buy(0, 'Swift')
+    expect(await failure(REROLL, [P1, 1, 5, '[]'])).toMatchObject({ code: 'GM400', message: 'You have bought everything, so there is nothing to reroll' })
+    expect(await gold()).toBe(20)
+  })
+
+  it('lets players read only their own offers', async () => {
+    await stock(1)
+    await stock(1, [sloop], P2)
+    await db.exec(`SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${P2}'`)
+    expect(await rows('SELECT player_id, name FROM exchange_offers')).toEqual([{ player_id: P2, name: 'Sloop' }])
+  })
+})
+
 describe('reset_game', () => {
   const count = async (sql) => Number((await rows(`SELECT count(*) AS n FROM ${sql}`))[0].n)
 
@@ -249,9 +335,10 @@ describe('reset_game', () => {
       UPDATE price_sheets SET price = 99, stock_level = 5;
       UPDATE game_clock SET current_day = 8, day_length_minutes = 10;
       INSERT INTO game_day_steps (day, step, status) VALUES (8, 'market', 'done'), (8, 'trades', 'waiting');
+      INSERT INTO exchange_offers (player_id, stocked_day, slot, kind, name, spec, price) VALUES ('${P1}', 7, 0, 'ship', 'Sloop', '{}', 1);
     `)
     expect(await rows('SELECT current_day, next_day_at, seconds_left FROM reset_game()')).toEqual([{ current_day: 1, next_day_at: null, seconds_left: 600 }])
-    for (const table of ['ships', 'ship_inventories', 'factories', 'player_inventories', 'transactions', 'game_day_steps']) {
+    for (const table of ['ships', 'ship_inventories', 'factories', 'player_inventories', 'transactions', 'game_day_steps', 'exchange_offers']) {
       expect(await count(table), table).toBe(0)
     }
     expect(await count(`players WHERE gold = 0 AND NOT onboarding_complete AND home_port_id = '${HOME}'`)).toBe(2)
@@ -357,7 +444,10 @@ describe('access', () => {
     await db.exec(`SET LOCAL ROLE ${role}`)
     expect(await failure('SELECT transfer_item($1, $2, $3, $4, $5)', [P1, 'Grain', 1, null, SHIP])).toMatchObject({ code: '42501' })
     expect(await failure('SELECT complete_onboarding($1, 1, $2, $3)', [P2, {}, {}])).toMatchObject({ code: '42501' })
-    for (const call of ['start_next_day(1)', 'pause_clock()', 'resume_clock()', 'set_day_length(1)', 'reset_game()', `free_ship('${SHIP}')`]) {
+    for (const call of [
+      'start_next_day(1)', 'pause_clock()', 'resume_clock()', 'set_day_length(1)', 'reset_game()', `free_ship('${SHIP}')`,
+      `stock_exchange('${P1}', 1, '[]')`, `buy_exchange_offer('${P1}', '${P1}', 1, 1, 'x')`, `reroll_exchange('${P1}', 1, 0, '[]')`,
+    ]) {
       expect(await failure(`SELECT ${call}`)).toMatchObject({ code: '42501' })
     }
     expect(await failure('UPDATE game_clock SET current_day = 99')).toMatchObject({ code: '42501' })
@@ -544,4 +634,21 @@ describe('migration 024', () => {
     const { db: empty } = await createTestDatabase()
     expect(await read(empty)).toEqual([])
   }, 60000)
+})
+
+describe('migration 028', () => {
+  it('replaces Coal with Wood in item components', async () => {
+    const { db: old, migrate } = await createTestDatabase({ before: '000028' })
+    await old.exec(`INSERT INTO items (name, base_price, components) VALUES
+      ('Tools', 80, ARRAY['Iron', 'Wood', 'Coal']), ('Charcoal', 5, ARRAY['Coal']), ('Flour', 15, ARRAY['Grain'])`)
+    await migrate()
+    expect((await old.query('SELECT name, components FROM items ORDER BY name')).rows).toEqual([
+      { name: 'Charcoal', components: ['Wood'] }, { name: 'Flour', components: ['Grain'] }, { name: 'Tools', components: ['Iron', 'Wood'] },
+    ])
+  }, 60000)
+
+  it('saves the same exchange setting as the backend uses by default', async () => {
+    const { EXCHANGE_DEFAULT } = require('../game/exchangeDefaults')
+    expect((await rows("SELECT value FROM configurations WHERE key = 'exchange'"))[0].value).toEqual(EXCHANGE_DEFAULT)
+  })
 })

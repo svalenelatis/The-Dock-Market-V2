@@ -32,7 +32,7 @@ describe('seed.sql', () => {
   })
 
   it('has valid market settings', () => {
-    for (const key of ['random_tag_chance', 'normal_stock']) expect(validateConfiguration(key, world.settings[key]).errors).toEqual([])
+    for (const key of ['random_tag_chance', 'normal_stock', 'exchange']) expect(validateConfiguration(key, world.settings[key]).errors).toEqual([])
   })
 })
 
@@ -41,5 +41,12 @@ describe('runSimulation', () => {
     const options = { players: 5, days: 50 }
     expect(runSimulation(world, options)).toEqual(runSimulation(world, options))
     expect(runSimulation(world, options)).not.toEqual(runSimulation(world, { ...options, seed: 2 }))
+  })
+
+  it('has players buy from the Exchange, unless told not to', () => {
+    const { exchange } = runSimulation(world, { players: 5, days: 60, normalStock: 2400 })
+    expect(exchange.ships + exchange.buildings).toBeGreaterThan(2)
+    expect(exchange.templates.map((t) => t.name)).toEqual([...world.settings.exchange.ships, ...world.settings.exchange.factories].map((t) => t.name))
+    expect(runSimulation(world, { players: 5, days: 60, exchange: false }).exchange).toBeUndefined()
   })
 })

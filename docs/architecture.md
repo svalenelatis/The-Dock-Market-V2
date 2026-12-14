@@ -25,6 +25,9 @@ frontend/ (React + Vite, Vercel) ──reads──▶ Supabase (Postgres + Auth 
 | The trade form and trade history | [components/trades/](../frontend/src/components/trades/), [lib/tradePlan.js](../frontend/src/lib/tradePlan.js), [lib/tradeHistory.js](../frontend/src/lib/tradeHistory.js) |
 | What the player pages read, and when they refresh | [hooks/useGameData.js](../frontend/src/hooks/useGameData.js) |
 | Factory production | [game/factories.js](../backend/game/factories.js) |
+| The Exchange: restocking, buying and rerolling | [game/exchange.js](../backend/game/exchange.js), and the database functions in migration 028 |
+| What an Exchange offer is and costs | [game/offers.js](../backend/game/offers.js). No database, so the simulator uses it too. |
+| What the Exchange sells by default | [game/exchangeDefaults.js](../backend/game/exchangeDefaults.js). Migration 028 saves the same value; a test checks they match. |
 | Travel time | [game/travel.js](../backend/game/travel.js), the only copy of the formula |
 | Giving gold, items, ships and factories; moving cargo; new player setup | [game/assets.js](../backend/game/assets.js). `create_player`, which the signup trigger also uses, is in migration 025. |
 | Resetting the game | [game/reset.js](../backend/game/reset.js), and `reset_game` in migration 022 |
@@ -71,7 +74,7 @@ The service role key must never reach the frontend.
 ### What the browser can access
 
 - **Anyone can read:** cities (except their size), items, city tags (except their effects) and assignments, price sheets, map bounds, configurations and the game clock.
-- **Players can read their own:** player record, ships, inventories, trades and factories.
+- **Players can read their own:** player record, ships, inventories, trades, factories and Exchange offers.
 - **The browser can't write to any game table,** even for admins. Migrations 005, 015 and 021 removed the old write policies, and migration 027 removed the write grants, including for tables made later. Don't add either.
 
 ## Game days
@@ -80,7 +83,7 @@ The clock is one row in `game_clock`: the current day, the day length and when t
 
 1. [scheduler.js](../backend/lib/scheduler.js) starts with the server and looks at the clock at least every 30 seconds.
 2. When a day is due, the database function `start_next_day` moves the clock on and adds one row per step to `game_day_steps`. This is one locked update, so a day can't start twice, even with two servers.
-3. [day.js](../backend/game/day.js) runs the steps in order: market, trades, factories. Each is claimed before it runs and its result is saved in its row.
+3. [day.js](../backend/game/day.js) runs the steps in order: market, trades, factories, exchange. Each is claimed before it runs and its result is saved in its row.
 
 **Steps get a day number and never look at real time.** Keep it that way: it is why day length can't change the results.
 
@@ -108,10 +111,13 @@ The clock is one row in `game_clock`: the current day, the day length and when t
 | `dispatch_ship` | Marks a docked ship as traveling and creates its trade |
 | `complete_onboarding` | Gives a new player their gold, ship and factory, once |
 | `free_ship` | Cancels a ship's trip and docks it, with its cargo aboard |
+| `stock_exchange` | Puts out a player's Exchange stock, replacing the old one. Does nothing if they have it already. |
+| `buy_exchange_offer` | Takes the gold and gives the ship or building, once per offer |
+| `reroll_exchange` | Replaces the unsold offers, for gold, once per stock |
 | `reset_game` | Starts the game over |
 | `start_next_day`, `pause_clock`, `resume_clock`, `set_day_length` | The only way to change the clock |
 
-`transfer_item`, `dispatch_ship`, `complete_onboarding`, `free_ship` and `reset_game` each do a whole action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the user, which `unwrap` passes on. Only the service role can call these functions.
+`transfer_item`, `dispatch_ship`, `complete_onboarding`, `free_ship`, the three Exchange functions and `reset_game` each do a whole action in one database transaction, so a double click or a failure halfway can't duplicate or lose anything. They raise `GM400` or `GM404` with a message for the user, which `unwrap` passes on. Only the service role can call these functions.
 
 **An `UPDATE` or `DELETE` in a database function needs a `WHERE`.** Supabase rejects it otherwise when called through the API, even though it works in the SQL editor.
 
@@ -141,7 +147,9 @@ On SIGTERM, [lifecycle.js](../backend/lib/lifecycle.js) stops the scheduler and 
 
 `npm run simulate` plays the market with simulated players and prints how prices, routes and incomes turn out. It uses the game's own rules, and an in-memory database filled from `seed.sql`, so it needs no settings and never touches a real one. To try other tags, sizes or base prices, edit `seed.sql` and run it again. A running game needs the same change in the admin panel or a migration.
 
-Use it to compare settings, not to predict real incomes: the simulated players in [simulate.js](../backend/tuning/simulate.js) are simple, all start in Katu and never buy ships or factories.
+Use it to compare settings, not to predict real incomes: the simulated players in [simulate.js](../backend/tuning/simulate.js) are simple and all start in Katu. They buy from the Exchange whatever pays for itself soonest, by the rules in `BUYERS` there; `--exchange 0` turns that off. The report then lists every template with what it earns a day at the season's average prices, how soon it pays for itself, and how many each player bought. `--days 540` is a season of 3 months at 4-hour days.
+
+To try other Exchange numbers, edit [exchangeDefaults.js](../backend/game/exchangeDefaults.js) and the matching JSON in migration 028 while it is unapplied. After that, change it in the admin panel, and in a new migration.
 
 ## Admin panel
 
@@ -182,7 +190,7 @@ Use it to compare settings, not to predict real incomes: the simulated players i
 | `/verify-email` | Verify email | No | Anyone |
 | `/onboarding` | Onboarding | No | `ProtectedRoute` with `onboarding` |
 | `/market` | Map and prices | Yes | Anyone |
-| `/dashboard`, `/inventories`, `/transactions`, `/factories` | Player pages | Yes | `ProtectedRoute` |
+| `/dashboard`, `/inventories`, `/transactions`, `/factories`, `/exchange` | Player pages | Yes | `ProtectedRoute` |
 | `/admin` | Admin panel | Yes | `AdminRoute` |
 
 - **`ProtectedRoute`** sends signed-out users to `/auth`, and players who haven't finished onboarding to `/onboarding`. It explains archived accounts, and gives an account with no player a new one.

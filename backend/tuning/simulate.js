@@ -3,6 +3,7 @@ const path = require('node:path')
 const { travelDays } = require('../game/travel')
 const { createTestDatabase } = require('../test-utils/testDatabase')
 const pricing = require('../game/pricing')
+const { rollOffers, stockedDay } = require('../game/offers')
 
 /**
  * Plays the market with simulated players, to tune it. It uses the game's own pricing
@@ -72,8 +73,21 @@ function createMarket({ cities, items }, { normalStock, rules }, random) {
   }
 }
 
-/** Who plays, and for how long. 180 game days is 30 real days at 4 hours each. */
-const SCENARIO = { players: 25, ships: 1, cargo: 15, days: 180, seed: 1 }
+/** Who plays, and for how long. 180 game days is 30 real days at 4 hours each; a season of 3 months is 540. */
+const SCENARIO = { players: 25, ships: 1, cargo: 15, days: 180, seed: 1, exchange: true }
+
+/**
+ * How simulated players judge the Exchange. Assumptions, not game rules:
+ * - A ship earns what the player's ships have earned so far, per cargo space and day,
+ *   starting from PRIOR_RATE. Faster ships earn more for their shorter trips.
+ * - Converters get their inputs at the cheapest port each day, as if a ship fetched them for free,
+ *   when the goods they make are worth more than the inputs cost there.
+ * - Shops are only bought by players who make what they take. Their goods would otherwise
+ *   take cargo space, so they count at SHOP_GOODS_VALUE of their price.
+ * - Players keep RESERVE gold per cargo space to trade with, and buy what pays for
+ *   itself soonest, if it does within MAX_PAYBACK days or a third of what is left of the season.
+ */
+const BUYERS = { PRIOR_RATE: 4, RESERVE: 5, MAX_PAYBACK: 60, SHOP_GOODS_VALUE: 0.75 }
 
 /**
  * @param {object} world - From loadWorld()
@@ -81,31 +95,52 @@ const SCENARIO = { players: 25, ships: 1, cargo: 15, days: 180, seed: 1 }
  * @param {number} [options.eventChance]
  * @param {number} [options.normalStock]
  * @param {object} [options.rules] - Changes to RULES in game/pricing.js
+ * @param {object} [options.exchangeSetting] - Changes to the exchange setting
  */
 function runSimulation(world, options = {}) {
   const { cities, items, settings } = world
-  const { players, ships, cargo, days, seed } = { ...SCENARIO, ...options }
+  const { players, ships, cargo, days, seed, exchange: buys } = { ...SCENARIO, ...options }
   const { eventChance = settings.random_tag_chance, normalStock = settings.normal_stock } = options
   const rules = { ...pricing.RULES, ...options.rules }
+  const exchange = { ...settings.exchange, ...options.exchangeSetting }
   const random = createRandom(seed)
   const pick = (list) => list[Math.floor(random() * list.length)]
   const market = createMarket(world, { normalStock, rules }, createRandom(seed + 1000))
 
   const home = cities.find((c) => c.name === HOME).location
+  const itemIndex = (name) => (name === 'Gold' ? -1 : items.findIndex((i) => i.name === name))
   const sells = (c, i) => !items[i].onlySoldIn || items[i].onlySoldIn === cities[c].name
-  const sail = cities.map((c) => travelDays(home, c.location, 1))
+  const sailing = new Map()
+  const sailFor = (speed) => {
+    if (!sailing.has(speed)) sailing.set(speed, cities.map((c) => travelDays(home, c.location, speed)))
+    return sailing.get(speed)
+  }
+  const meanSail = (speed) => sailFor(speed).reduce((a, b) => a + b) / cities.length
+  const newShip = (speed, space) => ({ speed, cargo: space, sail: sailFor(speed), status: 'docked', hold: items.map(() => 0) })
+  const newFactory = (name, { input_requirements, output_production }) => ({
+    name,
+    inputs: input_requirements.map((r) => [itemIndex(r.item), r.quantity]),
+    out: itemIndex(output_production.item),
+    quantity: output_production.quantity,
+  })
+
   const { starting_gold, first_factory } = settings.starting_player_state
-  const starterGoods = first_factory.possible_outputs.map((n) => items.findIndex((i) => i.name === n))
-  const fleet = Array.from({ length: players }, () => ({
-    gold: starting_gold, held: items.map(() => 0), makes: pick(starterGoods),
-    ships: Array.from({ length: ships }, () => ({ status: 'docked', hold: items.map(() => 0) })),
-  }))
+  const fleet = Array.from({ length: players }, () => {
+    const makes = pick(first_factory.possible_outputs)
+    return {
+      gold: starting_gold, held: items.map(() => 0),
+      ships: Array.from({ length: ships }, () => newShip(1, cargo)),
+      factories: [newFactory(makes, { input_requirements: [], output_production: { item: makes, quantity: first_factory.output_quantity } })],
+      offers: [], stockedOn: 0, rerolled: false, rerolls: 0, spent: 0, firstBuy: null, bought: [],
+      net: 0, cargoDays: 0,
+    }
+  })
 
   let events = cities.map(() => [])
   const history = { prices: [], routes: [], events: 0, worth: [] }
 
   for (let day = 1; day <= days; day++) {
-    // The same order as a real game day: market, trades, factories
+    // The same order as a real game day: market, trades, factories, exchange
     market.nextDay(events)
     events = events.map((list) => list.filter((e) => e.endsOn > day))
     events.forEach((list) => {
@@ -118,20 +153,122 @@ function runSimulation(world, options = {}) {
     const due = fleet.flatMap((p) => p.ships.filter((s) => s.status !== 'docked' && s.arrives === day).map((s) => [p, s]))
     due.sort(([, a], [, b]) => a.sent - b.sent) // first to sail trades first
     for (const [player, ship] of due) arrive(player, ship, day)
-    for (const player of fleet) player.held[player.makes] += first_factory.output_quantity
 
     const prices = cities.map((_, c) => items.map((_, i) => market.price(c, i)))
-    const quotes = cities.map((_, c) => items.map((_, i) => ({ buy: market.quote(c, i, 'buy', cargo), sell: market.quote(c, i, 'sell', cargo) })))
     const averages = items.map((_, i) => prices.reduce((sum, row) => sum + row[i], 0) / cities.length)
+    for (const player of fleet) runFactories(player, averages)
+
+    if (buys) {
+      for (const player of fleet) {
+        const stocked = stockedDay(day, exchange.refresh_days)
+        if (player.stockedOn !== stocked) {
+          Object.assign(player, { offers: rollOffers(exchange, owned(player), random), stockedOn: stocked, rerolled: false })
+        }
+        shop(player, day, averages)
+      }
+    }
+
+    const quotes = cities.map((_, c) => items.map((_, i) => ({ buy: market.quote(c, i, 'buy', cargo), sell: market.quote(c, i, 'sell', cargo) })))
     for (const player of fleet) {
-      for (const ship of player.ships) if (ship.status === 'docked') send(player, ship, day, quotes, averages)
+      for (const ship of player.ships) {
+        player.cargoDays += ship.cargo
+        if (ship.status === 'docked') send(player, ship, day, quotes, averages)
+      }
     }
 
     history.prices.push(prices)
     history.routes.push(bestRoute(quotes))
-    history.worth.push(median(fleet.map((p) => p.gold + items.reduce((sum, item, i) => sum + item.basePrice * (p.held[i] + p.ships.reduce((n, s) => n + s.hold[i], 0)), 0))))
+    history.worth.push(fleet.map(worth))
   }
-  return report(world, history, days)
+  return report(world, history, days, { fleet, exchange, buys, sailFor, meanSail })
+
+  function worth(p) {
+    return p.gold + items.reduce((sum, item, i) => sum + item.basePrice * (p.held[i] + p.ships.reduce((n, s) => n + s.hold[i], 0)), 0)
+  }
+
+  function owned(player) {
+    return { ships: player.ships.length, factories: player.factories.length }
+  }
+
+  function reserve(player) {
+    return BUYERS.RESERVE * player.ships.reduce((n, s) => n + s.cargo, 0)
+  }
+
+  /** Feed the converters, then run every factory once: goods first, shops last. */
+  function runFactories(player, averages) {
+    for (const f of player.factories) {
+      if (f.out < 0 || f.inputs.length === 0) continue
+      const where = f.inputs.map(([i]) => cheapest(i))
+      const cost = f.inputs.reduce((sum, [i, n], k) => sum + Math.max(n - player.held[i], 0) * market.price(where[k], i), 0)
+      if (f.quantity * averages[f.out] <= cost) continue
+      for (const [k, [i, n]] of f.inputs.entries()) {
+        const need = n - player.held[i]
+        if (need <= 0) continue
+        const { filled, total } = market.trade(where[k], i, 'buy', need, Math.max(player.gold - reserve(player), 0))
+        player.gold -= total
+        player.held[i] += filled
+      }
+    }
+    const order = [...player.factories.filter((f) => f.out >= 0), ...player.factories.filter((f) => f.out < 0)]
+    for (const f of order) {
+      if (f.inputs.some(([i, n]) => player.held[i] < n)) continue
+      for (const [i, n] of f.inputs) player.held[i] -= n
+      if (f.out < 0) player.gold += f.quantity
+      else player.held[f.out] += f.quantity
+    }
+  }
+
+  function cheapest(i) {
+    let best = -1
+    for (let c = 0; c < cities.length; c++) {
+      if (sells(c, i) && (best < 0 || market.price(c, i) < market.price(best, i))) best = c
+    }
+    return best
+  }
+
+  /** What an offer is worth to this player in a day, roughly. */
+  function valuePerDay(player, offer, averages) {
+    if (offer.kind === 'ship') {
+      const rate = (player.net + BUYERS.PRIOR_RATE * 150) / (player.cargoDays + 150)
+      return rate * offer.spec.cargo_capacity * (meanSail(1) / meanSail(offer.spec.speed))
+    }
+    const f = newFactory(offer.name, offer.spec)
+    const inputs = f.inputs.reduce((sum, [i, n]) => sum + n * averages[i], 0)
+    if (f.out >= 0) return f.quantity * averages[f.out] - inputs
+    const makes = new Set(player.factories.filter((g) => g.out >= 0).map((g) => g.out))
+    if (f.inputs.some(([i]) => !makes.has(i))) return 0
+    return f.quantity - BUYERS.SHOP_GOODS_VALUE * inputs
+  }
+
+  /** Buy whatever pays for itself soonest, while it can; reroll once if nothing is worth it. */
+  function shop(player, day, averages) {
+    const limit = Math.min(BUYERS.MAX_PAYBACK, (days - day) / 3)
+    const worthBuying = () => player.offers
+      .filter((o) => !o.sold)
+      .map((o) => ({ offer: o, payback: o.price / valuePerDay(player, o, averages) }))
+      .filter((o) => o.payback > 0 && o.payback <= limit)
+      .sort((a, b) => a.payback - b.payback)
+
+    let choices = worthBuying()
+    if (choices.length === 0 && !player.rerolled && player.offers.some((o) => !o.sold) && player.gold - reserve(player) >= 4 * exchange.reroll_cost) {
+      const fresh = rollOffers(exchange, owned(player), random)
+      player.offers = player.offers.map((o) => (o.sold ? o : fresh[o.slot]))
+      player.gold -= exchange.reroll_cost
+      player.spent += exchange.reroll_cost
+      Object.assign(player, { rerolled: true, rerolls: player.rerolls + 1 })
+      choices = worthBuying()
+    }
+    for (const { offer } of choices) {
+      if (player.gold - reserve(player) < offer.price) continue
+      player.gold -= offer.price
+      player.spent += offer.price
+      player.firstBuy ??= day
+      player.bought.push(offer.name)
+      offer.sold = true
+      if (offer.kind === 'ship') player.ships.push(newShip(offer.spec.speed, offer.spec.cargo_capacity))
+      else player.factories.push(newFactory(offer.name, offer.spec))
+    }
+  }
 
   function arrive(player, ship, day) {
     if (ship.status === 'home') {
@@ -142,15 +279,18 @@ function runSimulation(world, options = {}) {
     }
     ship.hold.forEach((n, i) => {
       if (n === 0) return
-      player.gold += market.trade(ship.city, i, 'sell', n).total
+      const { total } = market.trade(ship.city, i, 'sell', n)
+      player.gold += total
+      player.net += total
       ship.hold[i] = 0
     })
     if (ship.buys !== null) {
-      const { filled, total } = market.trade(ship.city, ship.buys, 'buy', cargo, player.gold)
+      const { filled, total } = market.trade(ship.city, ship.buys, 'buy', ship.cargo, player.gold)
       player.gold -= total
+      player.net -= total
       ship.hold[ship.buys] = filled
     }
-    Object.assign(ship, { status: 'home', arrives: day + sail[ship.city] })
+    Object.assign(ship, { status: 'home', arrives: day + ship.sail[ship.city] })
   }
 
   /**
@@ -158,18 +298,19 @@ function runSimulation(world, options = {}) {
    * and sell that somewhere else. They judge it only roughly, so they don't all agree.
    */
   function send(player, ship, day, quotes, averages) {
+    const { sail } = ship
     let best = null
     for (let c = 0; c < cities.length; c++) {
-      const load = loadFor(player, quotes[c])
+      const load = loadFor(player, ship.cargo, quotes[c])
       const gold = player.gold + load.reduce((sum, [i, n]) => sum + n * quotes[c][i].sell, 0)
       const gain = load.reduce((sum, [i, n]) => sum + n * (quotes[c][i].sell - averages[i]), 0)
-      consider({ city: c, load, buys: null, score: gain / (2 * sail[c]) })
+      consider(c, load, null, gain / (2 * sail[c]))
       for (let i = 0; i < items.length; i++) {
-        const quantity = Math.min(cargo, Math.floor(gold / quotes[c][i].buy))
+        const quantity = Math.min(ship.cargo, Math.floor(gold / quotes[c][i].buy))
         if (quantity < 1 || !sells(c, i)) continue
         for (let next = 0; next < cities.length; next++) {
           const profit = quantity * (quotes[next][i].sell - quotes[c][i].buy)
-          if (profit > 0) consider({ city: c, load, buys: i, score: (gain + profit) / (2 * (sail[c] + sail[next])) })
+          if (profit > 0) consider(c, load, i, (gain + profit) / (2 * (sail[c] + sail[next])))
         }
       }
     }
@@ -180,15 +321,14 @@ function runSimulation(world, options = {}) {
     }
     Object.assign(ship, { status: 'out', city: best.city, buys: best.buys, sent: day + random(), arrives: day + sail[best.city] })
 
-    function consider(plan) {
-      if (plan.score > 0) plan.score *= 0.7 + random() * 0.6
-      if (!best || plan.score > best.score) best = plan
+    function consider(city, load, buysItem, score) {
+      if (score > 0) score *= 0.7 + random() * 0.6
+      if (!best || score > best.score) best = { city, load, buys: buysItem, score }
     }
   }
 
   /** Fill the hold with whatever sells for the most. */
-  function loadFor(player, quotes) {
-    let space = cargo
+  function loadFor(player, space, quotes) {
     const load = []
     const held = player.held.map((n, i) => [i, n]).filter(([, n]) => n > 0).sort(([a], [b]) => quotes[b].sell - quotes[a].sell)
     for (const [i, n] of held) {
@@ -201,6 +341,7 @@ function runSimulation(world, options = {}) {
 
   /** The most profitable full load that a rich player could buy in one city and sell in another. */
   function bestRoute(quotes) {
+    const sail = sailFor(1)
     let best = { profit: -Infinity }
     for (let i = 0; i < items.length; i++) {
       for (let from = 0; from < cities.length; from++) {
@@ -225,7 +366,7 @@ function shares(list) {
   return Object.entries(counts).map(([name, n]) => ({ name, share: n / list.length })).sort((a, b) => b.share - a.share)
 }
 
-function report({ cities, items }, history, days) {
+function report({ cities, items }, history, days, { fleet, exchange, buys, meanSail }) {
   const series = cities.flatMap((_, c) => items.map((item, i) => history.prices.map((day) => day[c][i] / item.basePrice)))
   /** How far prices range over a number of days, as a share of their average. */
   const swings = (length) => series.flatMap((s) => {
@@ -238,7 +379,8 @@ function report({ cities, items }, history, days) {
   })
   const all = series.flat()
   const worthOn = (day) => history.worth[Math.min(day, days) - 1]
-  return {
+  const half = Math.floor(days / 2)
+  const result = {
     dailyMove: median(series.flatMap((s) => s.slice(1).map((p, d) => Math.abs(p / s[d] - 1)))),
     swingPerRealDay: median(swings(6)),
     swingPerRealWeek: median(swings(42)),
@@ -249,10 +391,42 @@ function report({ cities, items }, history, days) {
     eventsPerCity: history.events / days / cities.length,
     routes: shares(history.routes.map((r) => r.name)),
     routeItems: shares(history.routes.map((r) => r.item)),
-    worthAfterWeek: worthOn(42),
-    worthAtEnd: worthOn(days),
-    incomeAtEnd: (worthOn(days) - worthOn(Math.floor(days / 2))) / (days - Math.floor(days / 2)),
+    worthAfterWeek: median(worthOn(42)),
+    worthAtEnd: median(worthOn(days)),
+    worthSpread: [percentile(worthOn(days), 0.1), percentile(worthOn(days), 0.9)],
+    incomeAtEnd: (median(worthOn(days)) - median(worthOn(half))) / (days - half),
+  }
+  if (!buys) return result
+
+  // What each template is worth over the season, at its average prices and ship earnings
+  const average = items.map((_, i) => history.prices.reduce((sum, day) => sum + day.reduce((n, row) => n + row[i], 0), 0) / days / cities.length)
+  const priceOf = (name) => average[items.findIndex((i) => i.name === name)]
+  const rate = fleet.reduce((n, p) => n + p.net, 0) / fleet.reduce((n, p) => n + p.cargoDays, 0)
+  const counts = shares(fleet.flatMap((p) => p.bought))
+  const timesBought = (name) => fleet.reduce((n, p) => n + p.bought.filter((b) => b === name).length, 0)
+  const templates = [
+    ...exchange.ships.map((t) => ({ name: t.name, price: t.price, perDay: rate * t.cargo_capacity * (meanSail(1) / meanSail(t.speed)) })),
+    ...exchange.factories.map((t) => {
+      const inputs = t.input_requirements.reduce((sum, r) => sum + r.quantity * priceOf(r.item), 0)
+      const out = t.output_production.item === 'Gold' ? t.output_production.quantity : t.output_production.quantity * priceOf(t.output_production.item)
+      return { name: t.name, price: t.price, perDay: out - inputs, shop: t.output_production.item === 'Gold', goods: inputs }
+    }),
+  ].map((t) => ({ ...t, payback: t.perDay > 0 ? t.price / t.perDay : Infinity, bought: timesBought(t.name) / fleet.length }))
+
+  return {
+    ...result,
+    exchange: {
+      ships: median(fleet.map((p) => p.ships.length)),
+      buildings: median(fleet.map((p) => p.factories.length)),
+      mostShips: Math.max(...fleet.map((p) => p.ships.length)),
+      spent: median(fleet.map((p) => p.spent)),
+      firstBuy: median(fleet.map((p) => p.firstBuy ?? Infinity)),
+      rerolls: fleet.reduce((n, p) => n + p.rerolls, 0) / fleet.length,
+      earnedPerCargo: rate,
+      mostBought: counts,
+      templates,
+    },
   }
 }
 
-module.exports = { SCENARIO, loadWorld, runSimulation }
+module.exports = { SCENARIO, BUYERS, loadWorld, runSimulation }

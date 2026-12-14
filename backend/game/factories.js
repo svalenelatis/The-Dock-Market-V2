@@ -23,13 +23,23 @@ function produce({ input_requirements: inputs, output_production: output }, held
 }
 
 /**
- * Run every active factory once. A player's factories run one after another, so
- * one can use what another just made. Archived players' factories are paused.
+ * The order a player's factories run in: oldest first, except that shops, whose
+ * output is Gold, run after the rest. Shops then sell what is left once the
+ * day's goods are made, rather than what a converter needed.
+ */
+function runOrder(a, b) {
+  const shop = (f) => (f.output_production?.item === 'Gold' ? 1 : 0)
+  return shop(a) - shop(b) || String(a.created_at).localeCompare(String(b.created_at))
+}
+
+/**
+ * Run every active factory once. A player's factories run one after another, in
+ * runOrder, so one can use what another just made. Archived players' factories are paused.
  */
 async function runFactoryProcessing() {
   const result = { processed: 0, skipped: 0, failed: 0, errors: [] }
 
-  const factories = unwrap(await supabase.from('factories').select('*').eq('active', true), 'Factories')
+  const factories = unwrap(await supabase.from('factories').select('*').eq('active', true), 'Factories').sort(runOrder)
   if (factories.length === 0) return result
 
   const ownerIds = [...new Set(factories.map((f) => f.player_id))]
@@ -82,4 +92,4 @@ async function runFactoryProcessing() {
   return result
 }
 
-module.exports = { produce, runFactoryProcessing }
+module.exports = { produce, runOrder, runFactoryProcessing }

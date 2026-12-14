@@ -10,8 +10,9 @@ How Dock Market plays, as the code works today. For how it is built, see [archit
 4. They send the ship to one city with a list of buys and sells, from the Transactions page or from that city's prices on the map. The ship is now `TRAVELING`.
 5. On arrival, the trade settles in that city's market and the ship starts home (`RETURNING`).
 6. At home, all cargo is unloaded into the player's inventory and the ship is `READY` again.
+7. **Growing:** they buy more ships and buildings at [the Exchange](#the-exchange).
 
-Every trip is home → city → home. Players can't buy ships or factories yet; only admins can create them.
+Every trip is home → city → home.
 
 ## Time
 
@@ -20,6 +21,7 @@ Everything runs on numbered game days. **One game day is 24 real hours** by defa
 1. **Market:** stock and prices move, expired events end and new ones may start.
 2. **Trades:** ships that have arrived trade and head home, and returning ships unload.
 3. **Factories:** every active factory runs once.
+4. **Exchange:** on a restock day, every player gets a new stock. Any player still without one, such as one an earlier run missed, gets it too.
 
 - **Changing the day length** doesn't change any results, only how long a day takes. Time already spent in the current day still counts.
 - **Pausing** keeps the time left in the day. Players can still send ships and move cargo.
@@ -72,7 +74,7 @@ Buying this many units at once from normal stock raises the price by:
 
 Ships that arrive on the same day trade in the order they were sent, so the first gets the best price. A city keeps the last 1% of its normal stock.
 
-**Raise `normal_stock` as the game grows.** It should grow with the total cargo space of all ships. If it doesn't, trades move prices so far that nobody profits.
+**Raise `normal_stock` as the game grows.** It should grow with the total cargo space of all ships. If it doesn't, trades move prices so far that nobody profits. Once players buy ships this matters a lot: in simulations of a 540-day season at 600, 25 players who buy from the Exchange end poorer than players who never buy. About 2400 works for 25 players, and 9600 for 100.
 
 ### City tags
 
@@ -99,7 +101,23 @@ A temporary tag starts affecting prices the day after it begins, and affects as 
 - Each active factory runs once a day, for every player, at no cost beyond its inputs.
 - If any input is missing, the factory skips that day. It never produces a partial amount.
 - Inputs and outputs can be items or `Gold`.
-- A player's factories run one after another, so one can use what another just produced.
+- A player's factories run one after another, oldest first, so one can use what another just produced. **Shops**, whose output is Gold, run after the rest, so they sell what is left once the day's goods are made.
+- Every factory is at the player's home port. Factories have no city of their own.
+
+## The Exchange
+
+Each player has their own shop of ships and buildings, so players never compete for what is on offer. What it can sell is the `exchange` setting, which admins edit in the Settings tab. The defaults are in [exchangeDefaults.js](../backend/game/exchangeDefaults.js).
+
+- **Restocking:** every shop restocks on day 1 and every `refresh_days` after, 6 by default. At 4-hour days that is once a real day. The old stock goes, sold or not.
+- **What is on offer:** `offers` offers, 4 by default. The first is always a ship and the second a building; the rest are either. Each is picked at random by its template's `weight`.
+- **Prices** are fixed when an offer is put out: the template's price, plus `price_growth` (25%) for each ship, or building, the player owns beyond their first. The 3rd ship costs 1.25² = 1.56 times its template price.
+- **Buying** needs the gold now, unlike a trade. A new ship is named by the player and docked at home. A building is named after its template and runs from the next day. A bought offer stays in the shop, marked sold, until the restock.
+- **Rerolling** replaces every unsold offer, for `reroll_cost` gold (75), once per stock. What the player bought stays.
+- **Kinds of building:** producers make goods from nothing; converters turn goods into better goods; shops take goods and pay a fixed amount of gold, about their base price, without moving any market. A Bank pays gold from nothing.
+
+Every default ship and building pays for itself in 9 to 17 days at the season's average prices, in simulations with a large enough market (see [Prices](#prices)). Shops are a floor and a convenience, not a profit engine: they pay about what the goods are worth, and save shipping them.
+
+A player can't go broke through the Exchange: buying needs the gold, and the starting factory never goes away.
 
 ## Archived players
 

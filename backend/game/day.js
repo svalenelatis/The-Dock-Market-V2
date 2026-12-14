@@ -5,6 +5,7 @@ const { getClock, getCurrentDay } = require('./clock')
 const { runMarketUpdate } = require('./market')
 const { runTransactionProcessing, recoverInterruptedTrades } = require('./trades')
 const { runFactoryProcessing } = require('./factories')
+const { runExchangeRestock } = require('./exchange')
 
 const log = createChildLogger('game-day')
 
@@ -21,6 +22,7 @@ const STEPS = [
   { name: 'market', run: runMarketUpdate },
   { name: 'trades', run: runTransactionProcessing, retry: true, recover: recoverInterruptedTrades },
   { name: 'factories', run: runFactoryProcessing, retry: true },
+  { name: 'exchange', run: runExchangeRestock, retry: true },
 ]
 
 const HEARTBEAT_MS = 15_000

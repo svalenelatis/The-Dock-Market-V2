@@ -34,6 +34,17 @@ const TYPES = {
   },
 }
 TYPES.textarea = TYPES.text
+/** Anything, edited as JSON, for settings too nested for the other types */
+TYPES.json = {
+  edit: (v) => JSON.stringify(v ?? null, null, 2),
+  send: (v) => {
+    try {
+      return JSON.parse(v)
+    } catch (err) {
+      throw new Error(`That isn't valid JSON: ${err.message}`)
+    }
+  },
+}
 
 /**
  * The form used throughout the admin panel.
@@ -133,6 +144,7 @@ function Field({ id, field, value, onChange, inline }) {
         </select>
       )}
       {type === 'textarea' && <textarea rows={2} {...common} />}
+      {type === 'json' && <textarea rows={12} spellCheck={false} {...common} className={`${common.className} font-mono text-xs`} />}
       {type === 'number' && <input type="number" step="any" {...common} />}
       {type === 'text' && <input type="text" {...common} />}
       {type === 'list' && <input type="text" {...common} required={false} />}

@@ -16,8 +16,8 @@ INSERT INTO items (name, base_price, components, tags) VALUES
 ('Iron', 30, ARRAY['Iron Ore', 'Wood'], ARRAY['Refined Goods']),
 ('Clothing', 40, ARRAY['Textiles', 'Livestock'], ARRAY['Manufactured Goods']),
 ('Rations', 70, ARRAY['Flour', 'Livestock', 'Water'], ARRAY['Food']),
-('Armor and Weapons', 80, ARRAY['Iron', 'Wood', 'Coal'], ARRAY['Manufactured Goods']),
-('Tools', 80, ARRAY['Iron', 'Wood', 'Coal'], ARRAY['Manufactured Goods']),
+('Armor and Weapons', 80, ARRAY['Iron', 'Wood'], ARRAY['Manufactured Goods']),
+('Tools', 80, ARRAY['Iron', 'Wood'], ARRAY['Manufactured Goods']),
 ('Building Materials', 80, ARRAY['Stone', 'Wood', 'Iron'], ARRAY['Manufactured Goods']),
 ('Zerikanium', 270, ARRAY['Tools', 'Rations', 'Gemstones'], ARRAY['Luxury Goods']);
 

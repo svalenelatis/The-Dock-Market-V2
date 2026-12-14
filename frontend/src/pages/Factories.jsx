@@ -2,7 +2,7 @@ import { useFactories } from '../hooks/useGameData'
 import Loaded from '../components/Loaded'
 
 /**
- * Factories page — displays the current player's factories with
+ * Factories page — displays the current player's factories and shops with
  * operating costs and production output.
  */
 export default function Factories() {
@@ -44,7 +44,8 @@ function FactoryCard({ factory }) {
       {/* Factory header */}
       <div className="p-5 border-b border-gray-100">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-gray-800">{factory_type} Factory</h2>
+          {/* A starting factory is named after what it makes; bought buildings have their own names */}
+          <h2 className="text-lg font-semibold text-gray-800">{factory_type === output?.item ? `${factory_type} Factory` : factory_type}</h2>
           <span
             className={`text-xs font-medium px-2 py-1 rounded ${
               active

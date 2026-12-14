@@ -3,6 +3,7 @@ const { UserError, unwrap } = require('../lib/errors')
 const { createChildLogger } = require('../lib/logger')
 const { validateConfiguration } = require('../utils/admin-validators')
 const { NORMAL_STOCK } = require('./pricing')
+const { EXCHANGE_DEFAULT } = require('./exchangeDefaults')
 
 const log = createChildLogger('settings')
 
@@ -17,6 +18,7 @@ const DEFAULTS = {
     first_ship: { speed: 1, cargo_capacity: 15 },
     first_factory: { possible_outputs: ['Grain'], possible_inputs: [], output_quantity: 2 },
   },
+  exchange: EXCHANGE_DEFAULT,
 }
 
 /**
